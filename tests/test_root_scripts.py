@@ -102,3 +102,80 @@ def test_docker_orchestrate_tcp_health_and_cli_dispatch():
 
     with patch("sys.argv", ["docker_orchestrate.py"]):
         docker_orchestrate.main()
+
+
+def test_prepare_model_scripts_fresh_and_idempotent(tmp_path):
+    """Execute all four prepare_*_models.py scripts against an isolated temp repo tree."""
+    import runpy
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(parents=True)
+
+    # Seed minimal contracts & shared UI sources
+    contracts = tmp_path / "shared" / "contracts"
+    contracts.mkdir(parents=True)
+    (contracts / "callbacks.prisma").write_text(
+        "// Scalar mappings;\nmodel WarrantyPolicyVersion { id String @id }\n", encoding="utf-8"
+    )
+    (contracts / "callbacks.graphql").write_text(
+        "scalar CallbackJSON\ntype CallbackCase { id: ID! }\n", encoding="utf-8"
+    )
+    (contracts / "catalog.prisma").write_text("model CatalogProduct { id String @id }\n", encoding="utf-8")
+    (contracts / "devices.prisma").write_text("model PropertyDevice { id String @id }\n", encoding="utf-8")
+    (contracts / "inspections.prisma").write_text(
+        "// Scalar inspection mappings.\nmodel Inspection { id String @id }\n", encoding="utf-8"
+    )
+
+    shared_ui = tmp_path / "shared" / "ui"
+    shared_ui.mkdir(parents=True)
+    for fname in (
+        "CallbackWorkspace.tsx", "callbackApi.ts",
+        "CatalogWorkspace.tsx", "catalogApi.ts",
+        "DeviceWorkspace.tsx", "deviceApi.ts",
+        "InspectionWorkspace.tsx", "inspectionApi.ts",
+    ):
+        (shared_ui / fname).write_text(f"// {fname}\n", encoding="utf-8")
+
+    base_schema = "model Tenant {\n  id String @id\n}\nmodel ServiceContract {\n  id String @id\n}\nmodel Job {\n  id String @id\n}\n"
+    for backend in ("express-api", "graphql-api"):
+        p = tmp_path / "backends" / backend / "prisma"
+        p.mkdir(parents=True)
+        (p / "schema.prisma").write_text(base_schema, encoding="utf-8")
+        crm = tmp_path / "backends" / backend / "src" / "domains" / "crm"
+        crm.mkdir(parents=True)
+        (crm / "callbackRoutes.ts").write_text(
+            "const actions = { 'visit-cost': 'visit_cost', decision: 'decision' };\n", encoding="utf-8"
+        )
+
+    gql_src = tmp_path / "backends" / "graphql-api" / "src"
+    gql_src.mkdir(parents=True, exist_ok=True)
+    (gql_src / "typeDefs.ts").write_text("export const typeDefs = `\ntype Query { ok: Boolean }\n`;\n", encoding="utf-8")
+    (tmp_path / "backends" / "laravel-api" / "app" / "Models").mkdir(parents=True)
+
+    for script_name in (
+        "prepare_callback_models.py",
+        "prepare_catalog_models.py",
+        "prepare_device_models.py",
+        "prepare_inspection_models.py",
+    ):
+        copied = scripts_dir / script_name
+        copied.write_text((repo_root / "scripts" / script_name).read_text(encoding="utf-8"), encoding="utf-8")
+        # Run twice: first exercises insertion branches, second exercises idempotent/update branches
+        runpy.run_path(str(copied))
+        runpy.run_path(str(copied))
+
+    schema = (tmp_path / "backends" / "express-api" / "prisma" / "schema.prisma").read_text(encoding="utf-8")
+    assert "callbacksEnabled" in schema
+    assert "callbackTimezone" in schema
+    assert "catalogEnabled" in schema
+    assert "devicesEnabled" in schema
+    assert "inspectionsEnabled" in schema
+    assert "model WarrantyPolicyVersion" in schema
+    assert "model CatalogProduct" in schema
+    assert "model PropertyDevice" in schema
+    assert "model Inspection" in schema
+    assert (tmp_path / "backends" / "laravel-api" / "app" / "Models" / "CallbackAttachment.php").exists()
+    assert (tmp_path / "apps" / "admin-portal" / "src" / "features" / "callbacks" / "CallbackWorkspace.tsx").exists()
+    assert (tmp_path / "apps" / "tech-portal" / "src" / "components" / "inspections" / "InspectionWorkspace.tsx").exists()
