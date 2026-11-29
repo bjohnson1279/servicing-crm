@@ -179,3 +179,94 @@ def test_prepare_model_scripts_fresh_and_idempotent(tmp_path):
     assert (tmp_path / "backends" / "laravel-api" / "app" / "Models" / "CallbackAttachment.php").exists()
     assert (tmp_path / "apps" / "admin-portal" / "src" / "features" / "callbacks" / "CallbackWorkspace.tsx").exists()
     assert (tmp_path / "apps" / "tech-portal" / "src" / "components" / "inspections" / "InspectionWorkspace.tsx").exists()
+
+
+def test_run_conformance_runner_all_branches(tmp_path):
+    """Cover 100% of tests/run_conformance.py helpers, report generator, and CLI dispatch."""
+    import json
+    from tests import run_conformance as rc
+
+    # is_tcp_open: open, closed, localhost->127.0.0.1, https default port 443
+    with patch("socket.create_connection") as mock_conn:
+        mock_conn.return_value.__enter__.return_value = MagicMock()
+        assert rc.is_tcp_open("http://localhost:3182") is True
+        mock_conn.assert_called_with(("127.0.0.1", 3182), timeout=0.1)
+        assert rc.is_tcp_open("https://example.test") is True
+        mock_conn.assert_called_with(("example.test", 443), timeout=0.1)
+
+    with patch("socket.create_connection", side_effect=OSError("refused")):
+        assert rc.is_tcp_open("http://localhost:3182") is False
+
+    # check_backend_health: matching service, non-matching/error, closed ports
+    fake_client = MagicMock()
+    resp_ok = MagicMock(status_code=200)
+    resp_ok.json.return_value = {"service": "express-api"}
+    resp_wrong = MagicMock(status_code=200)
+    resp_wrong.json.return_value = {"service": "other-api"}
+    fake_client.__enter__.return_value.get.side_effect = [resp_wrong, resp_ok]
+
+    with patch.object(rc, "is_tcp_open", return_value=True), patch("httpx.Client", return_value=fake_client):
+        ok, url = rc.check_backend_health("express", rc.BACKEND_CONFIGS["express"])
+        assert ok is True
+        assert url == rc.BACKEND_CONFIGS["express"]["primary_url"]
+
+    with patch.object(rc, "is_tcp_open", return_value=False):
+        ok, url = rc.check_backend_health("laravel", rc.BACKEND_CONFIGS["laravel"])
+        assert ok is False
+
+    fake_err_client = MagicMock()
+    fake_err_client.__enter__.return_value.get.side_effect = RuntimeError("timeout")
+    with patch.object(rc, "is_tcp_open", return_value=True), patch("httpx.Client", return_value=fake_err_client):
+        ok, _ = rc.check_backend_health("fastapi", rc.BACKEND_CONFIGS["fastapi"])
+        assert ok is False
+
+    # run_preflight
+    with patch.object(rc, "check_backend_health", side_effect=[
+        (True, "http://localhost:3182"),
+        (False, "http://localhost:3184"),
+        (False, "http://localhost:3183"),
+        (False, "http://localhost:3181"),
+    ]):
+        status = rc.run_preflight()
+        assert status["express"] is True
+        assert status["laravel"] is False
+
+    # generate_markdown_report: valid JSON, malformed JSON, missing JSON
+    reports_dir = tmp_path / "reports"
+    reports_dir.mkdir()
+    with patch.object(rc, "REPORTS_DIR", reports_dir):
+        valid_json = reports_dir / "conformance_report.json"
+        valid_json.write_text(json.dumps({"summary": {"passed": 10, "failed": 0, "skipped": 2, "total": 12}}), encoding="utf-8")
+        rc.generate_markdown_report(valid_json, 1.23, {"express": True, "fastapi": False, "graphql": False, "laravel": False})
+        md = (reports_dir / "conformance_matrix.md").read_text(encoding="utf-8")
+        assert "**Passed**: `10`" in md
+        assert "🟢 Online" in md
+
+        bad_json = reports_dir / "bad.json"
+        bad_json.write_text("{not-json", encoding="utf-8")
+        rc.generate_markdown_report(bad_json, 0.5, {})
+        rc.generate_markdown_report(reports_dir / "missing.json", 0.5, {})
+
+    # run_conformance with 0 online backends, --e2e, and --domain filter
+    with patch.object(rc, "REPORTS_DIR", reports_dir), \
+         patch.object(rc, "run_preflight", return_value={"express": False, "fastapi": False, "graphql": False, "laravel": False}), \
+         patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as mock_sub:
+        code = rc.run_conformance(backend="express", domain="dispatch", run_e2e=True)
+        assert code == 0
+        invoked = mock_sub.call_args[0][0]
+        assert "-k" in invoked and "dispatch" in invoked
+        assert str(rc.TESTS_DIR / "e2e") in invoked
+
+    # main() CLI dispatch: --preflight and default conformance run
+    with patch("sys.argv", ["run_conformance.py", "--preflight"]), \
+         patch.object(rc, "run_preflight", return_value={}):
+        with pytest.raises(SystemExit) as exc:
+            rc.main()
+        assert exc.value.code == 0
+
+    with patch("sys.argv", ["run_conformance.py", "--domain", "billing", "--e2e"]), \
+         patch.object(rc, "run_conformance", return_value=0) as mock_rc:
+        with pytest.raises(SystemExit) as exc:
+            rc.main()
+        assert exc.value.code == 0
+        mock_rc.assert_called_once_with(backend="all", domain="billing", run_e2e=True)
