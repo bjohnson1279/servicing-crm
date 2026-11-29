@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/ci-gate.test.mjs
+      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs
 
   build-portals:
     needs: verify-source
