@@ -288,4 +288,38 @@ assert.equal(Number(pnl.net_margin), 150);
 assert.equal(Number(pnl.net_margin_pct), 75);
 assert.equal(pnl.contracts.length, 1);
 
+// Verify Commercial Slice 3: link_site -> billing_statement -> transfer_site to second account
+const linkedSite = await callApi('commercial_api', 'link_site', {
+  id: acct.id,
+  version: acct.version,
+  property_id: prop.id,
+  code: 'SITE-01',
+  name: 'CI Flagship Branch',
+  timezone: 'America/Denver',
+  acknowledge_dependencies: true,
+  reason: 'Initial onboarding',
+  request_key: crypto.randomUUID(),
+});
+const stmt1 = await callApi('commercial_api', 'billing_statement', { id: acct.id });
+assert.equal(Number(stmt1.total_invoiced), 200);
+assert.equal(Number(stmt1.total_paid), 200);
+assert.equal(stmt1.sites.length, 1);
+
+const acct2 = await callApi('commercial_api', 'create', {
+  code: 'CI-ACME-2',
+  name: 'CI Acme Holdings',
+  reason: 'Acquisition target',
+  request_key: crypto.randomUUID(),
+});
+const transferred = await callApi('commercial_api', 'transfer_site', {
+  id: acct.id,
+  site_id: linkedSite.id,
+  target_account_id: acct2.id,
+  reason: 'Branch ownership transfer',
+});
+assert.equal(transferred.target_account_id, acct2.id);
+const stmt2 = await callApi('commercial_api', 'billing_statement', { id: acct2.id });
+assert.equal(Number(stmt2.total_invoiced), 200);
+assert.equal(stmt2.sites.length, 1);
+
 console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
