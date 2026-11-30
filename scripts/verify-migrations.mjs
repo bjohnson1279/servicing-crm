@@ -263,4 +263,29 @@ assert.equal(recJob.customer_id, cust.id);
 const recSummary = await callApi('recurring_api', 'reconcile_summary');
 assert.ok(recSummary.resolved_exceptions >= 1);
 
+// Verify Profitability Slice 3: contract_pnl net margin dollars & percentage
+await db.query(
+  `INSERT INTO invoices (job_id, total_amount, status) VALUES ($1, 200.00, 'paid')`,
+  [job.id]
+);
+await callApi('profitability_api', 'record', {
+  id: job.id,
+  category: 'materials',
+  status: 'actual',
+  source: 'manual',
+  source_reference: 'INV-MAT-001',
+  service_date: '2025-06-01',
+  revision: 0,
+  amount: '50.00',
+  reason: 'CI Slice 3 material cost',
+  request_key: crypto.randomUUID(),
+});
+const pnl = await callApi('profitability_api', 'contract_pnl', { id: recContract.id });
+assert.equal(pnl.currency, 'USD');
+assert.equal(Number(pnl.total_revenue), 200);
+assert.equal(Number(pnl.total_cost), 50);
+assert.equal(Number(pnl.net_margin), 150);
+assert.equal(Number(pnl.net_margin_pct), 75);
+assert.equal(pnl.contracts.length, 1);
+
 console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
