@@ -322,4 +322,23 @@ const stmt2 = await callApi('commercial_api', 'billing_statement', { id: acct2.i
 assert.equal(Number(stmt2.total_invoiced), 200);
 assert.equal(stmt2.sites.length, 1);
 
+// Verify Catalog Slice 3: generate_service_report -> publish_service_report -> list_service_reports
+const { rows: [techRow] } = await db.query(
+  `INSERT INTO technicians (user_id, skills, status) VALUES ($1, '["general"]'::jsonb, 'available') RETURNING id`,
+  [manager.id]
+);
+await db.query(
+  `INSERT INTO chemical_application_logs (job_id, technician_id, chemical_name, epa_registration_no, quantity_used, unit)
+   VALUES ($1, $2, 'Termidor SC', '7969-210', 4.5, 'oz')`,
+  [job.id, techRow.id]
+);
+const draftReport = await callApi('catalog_api', 'generate_service_report', { job_id: job.id });
+assert.equal(draftReport.status, 'draft');
+assert.equal(draftReport.chemical_applications.length, 1);
+assert.equal(draftReport.signature_id, sig.id);
+const publishedReport = await callApi('catalog_api', 'publish_service_report', { id: draftReport.id });
+assert.equal(publishedReport.status, 'published');
+const listedReports = await callApi('catalog_api', 'list_service_reports', { job_id: job.id });
+assert.equal(listedReports.reports.length, 1);
+
 console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
