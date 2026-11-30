@@ -240,4 +240,27 @@ assert.equal(readingsOut.summary.total_readings, 1);
 assert.equal(Number(readingsOut.summary.avg_bait_consumed_pct), 60);
 assert.equal(readingsOut.summary.high_activity_count, 1);
 
+// Verify Recurring Slice 3: assess -> generate_missing_job (auto-provisions draft job & resolves exception) -> reconcile_summary
+await callApi('recurring_api', 'settings', { enabled: true, timezone: 'America/Denver', horizon: 30, lookback: 30 });
+const { rows: [recContract] } = await db.query(
+  `INSERT INTO service_contracts (tenant_id, customer_id, property_id, cadence, recurring_amount, status, start_date)
+   VALUES ($1, $2, $3, 'MONTHLY', 120.00, 'active', CURRENT_DATE - INTERVAL '15 days') RETURNING id`,
+  [tenant.id, cust.id, prop.id]
+);
+await callApi('recurring_api', 'assess', { request_key: crypto.randomUUID() });
+const recQueue = await callApi('recurring_api', 'list', { state: 'open' });
+const openRecItems = recQueue.items || recQueue.exceptions || [];
+assert.ok(openRecItems.length >= 1, 'Expected at least 1 open recurring exception after assess');
+const recovered = await callApi('recurring_api', 'generate_missing_job', {
+  id: openRecItems[0].id,
+  reason: 'CI Slice 3 recovery',
+});
+assert.equal(recovered.state, 'resolved');
+assert.ok(recovered.generated_job_id, 'generate_missing_job must return a newly provisioned job id');
+const { rows: [recJob] } = await db.query(`SELECT status, customer_id FROM jobs WHERE id = $1`, [recovered.generated_job_id]);
+assert.equal(recJob.status, 'draft');
+assert.equal(recJob.customer_id, cust.id);
+const recSummary = await callApi('recurring_api', 'reconcile_summary');
+assert.ok(recSummary.resolved_exceptions >= 1);
+
 console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
