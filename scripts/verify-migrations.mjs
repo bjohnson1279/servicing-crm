@@ -143,4 +143,59 @@ assert.equal(sig.signature_data_url, 'data:image/png;base64,iVBORw0KGgoAAAANSUhE
 const fetchedSig = await callApi('job_api', 'get_signature', { id: job.id });
 assert.equal(fetchedSig.id, sig.id);
 
-console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2 + Job Signature smoke checks.`);
+// Verify Inspection Slice 3: propose_treatment -> list_proposals -> record_consent (auto-creates treatment Job) + decline_proposal
+await callApi('inspection_api', 'settings', { enabled: true });
+const insp = await callApi('inspection_api', 'create', { job_id: job.id, request_key: crypto.randomUUID() });
+const startedInsp = await callApi('inspection_api', 'start', { id: insp.id, version: insp.version, request_key: crypto.randomUUID() });
+const savedInsp = await callApi('inspection_api', 'save', {
+  id: insp.id,
+  version: startedInsp.version,
+  findings: {
+    summary: 'Active termite mud tubes on west sill',
+    zones: [{ name: 'Basement', evidence: 'observed', severity: 'high', inaccessible: false, pests: ['Termite'], notes: 'Mud tubes along west sill' }],
+  },
+  request_key: crypto.randomUUID(),
+});
+const submittedInsp = await callApi('inspection_api', 'submit', { id: insp.id, version: savedInsp.version, request_key: crypto.randomUUID() });
+const reviewedInsp = await callApi('inspection_api', 'review', {
+  id: insp.id,
+  version: submittedInsp.version,
+  decision: 'reviewed',
+  reason: 'Verified evidence',
+  request_key: crypto.randomUUID(),
+});
+const proposed1 = await callApi('inspection_api', 'propose_treatment', {
+  id: reviewedInsp.id,
+  recommended_service: 'Liquid Termiticide Perimeter Trench',
+  estimated_amount: '1450.00',
+  notes: 'Full foundation perimeter treatment',
+});
+assert.equal(proposed1.proposal.status, 'proposed');
+const listed = await callApi('inspection_api', 'list_proposals', { id: reviewedInsp.id });
+assert.equal(listed.proposals.length, 1);
+
+const consented = await callApi('inspection_api', 'record_consent', {
+  id: reviewedInsp.id,
+  proposal_id: proposed1.proposal.id,
+  signature_data_url: 'data:image/png;base64,consent-ok',
+});
+assert.equal(consented.proposal.status, 'accepted');
+assert.ok(consented.treatment_job_id, 'record_consent must auto-provision a linked draft treatment job');
+const { rows: [treatmentJob] } = await db.query(`SELECT status, customer_id, property_id FROM jobs WHERE id = $1`, [consented.treatment_job_id]);
+assert.equal(treatmentJob.status, 'draft');
+assert.equal(treatmentJob.customer_id, cust.id);
+
+const proposed2 = await callApi('inspection_api', 'propose_treatment', {
+  id: reviewedInsp.id,
+  recommended_service: 'Attic Insulation Replacement',
+  estimated_amount: '2200.00',
+  notes: 'Optional add-on',
+});
+const declined = await callApi('inspection_api', 'decline_proposal', {
+  id: reviewedInsp.id,
+  proposal_id: proposed2.proposal.id,
+  reason: 'Customer deferred until spring',
+});
+assert.equal(declined.proposal.status, 'declined');
+
+console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
