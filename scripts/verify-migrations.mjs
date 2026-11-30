@@ -198,4 +198,46 @@ const declined = await callApi('inspection_api', 'decline_proposal', {
 });
 assert.equal(declined.proposal.status, 'declined');
 
+// Verify Device Slice 3: assign_qr -> scan_qr -> record_service (persisted reading) -> list_readings summary
+await callApi('device_api', 'settings', { enabled: true });
+const dev = await callApi('device_api', 'create', {
+  property_id: prop.id,
+  label: 'BS-CI-01',
+  device_type: 'bait_station',
+  zone: 'North Perimeter',
+  description: 'Next to utility meter',
+  reason: 'CI smoke install',
+  request_key: crypto.randomUUID(),
+});
+const installedDev = await callApi('device_api', 'install', {
+  id: dev.id,
+  version: dev.version,
+  job_id: job.id,
+  reason: 'Mounted and anchored',
+  request_key: crypto.randomUUID(),
+});
+const qrAssigned = await callApi('device_api', 'assign_qr', {
+  id: installedDev.id,
+  qr_code: 'QR-CI-BS-001',
+  reason: 'Sticker applied',
+});
+assert.equal(qrAssigned.qr_code, 'QR-CI-BS-001');
+const servicedDev = await callApi('device_api', 'record_service', {
+  id: installedDev.id,
+  job_id: job.id,
+  activity_level: 'high',
+  bait_consumed_pct: 60,
+  condition: 'intact',
+  action_taken: 'Replaced 2 bait blocks',
+  notes: 'Heavy rodent feeding',
+});
+assert.equal(servicedDev.reading.bait_consumed_pct, 60);
+const scannedDev = await callApi('device_api', 'scan_qr', { qr_code: 'QR-CI-BS-001' });
+assert.equal(scannedDev.id, installedDev.id);
+assert.equal(scannedDev.recent_readings.length, 1);
+const readingsOut = await callApi('device_api', 'list_readings', { id: installedDev.id });
+assert.equal(readingsOut.summary.total_readings, 1);
+assert.equal(Number(readingsOut.summary.avg_bait_consumed_pct), 60);
+assert.equal(readingsOut.summary.high_activity_count, 1);
+
 console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
