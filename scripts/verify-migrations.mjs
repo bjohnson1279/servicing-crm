@@ -341,4 +341,35 @@ assert.equal(publishedReport.status, 'published');
 const listedReports = await callApi('catalog_api', 'list_service_reports', { job_id: job.id });
 assert.equal(listedReports.reports.length, 1);
 
-console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature smoke checks.`);
+// Verify Wave 71: Skill-based technician matching & restriction enforcement in job_api('auto_schedule')
+const { rows: [specialistUser] } = await db.query(
+  `INSERT INTO users (tenant_id, email, password_hash, role)
+   VALUES ($1, 'termite-tech@example.com', 'hash', 'TECHNICIAN') RETURNING id`,
+  [tenant.id]
+);
+const { rows: [specialistTech] } = await db.query(
+  `INSERT INTO technicians (user_id, skills, status)
+   VALUES ($1, '["general", "termite"]'::jsonb, 'available') RETURNING id`,
+  [specialistUser.id]
+);
+const { rows: [termiteJob] } = await db.query(
+  `INSERT INTO jobs (tenant_id, customer_id, property_id, status, required_skills)
+   VALUES ($1, $2, $3, 'draft', '["termite"]'::jsonb) RETURNING id`,
+  [tenant.id, cust.id, prop.id]
+);
+const { rows: [unmatchableJob] } = await db.query(
+  `INSERT INTO jobs (tenant_id, customer_id, property_id, status, required_skills)
+   VALUES ($1, $2, $3, 'draft', '["fumigation"]'::jsonb) RETURNING id`,
+  [tenant.id, cust.id, prop.id]
+);
+const schedulePlan = await callApi('job_api', 'auto_schedule');
+const termiteSlot = schedulePlan.find((s) => s.jobId === termiteJob.id);
+const unmatchableSlot = schedulePlan.find((s) => s.jobId === unmatchableJob.id);
+assert.ok(termiteSlot, 'Expected termite job in auto_schedule output');
+assert.equal(termiteSlot.technicianId, specialistTech.id, 'Termite job must be assigned exclusively to termite-certified technician');
+assert.equal(termiteSlot.matchedSkills, true);
+assert.ok(unmatchableSlot, 'Expected unmatchable job in auto_schedule output');
+assert.equal(unmatchableSlot.technicianId, null, 'Job with unavailable required skill must remain unassigned');
+assert.equal(unmatchableSlot.matchedSkills, false);
+
+console.log(`Verified ${applied} SQL migrations, ${requiredFunctions.length} canonical PL/pgSQL APIs, and live Slice 1+2+3 + Job Signature + Skill-Based Scheduling smoke checks.`);
