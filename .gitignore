@@ -31,3 +31,5 @@ tests/reports/feature-parity-inventory.json
 
 .local-db-backup.dump
 docs/backend-feature-coverage-audit.md
+
+.local/
