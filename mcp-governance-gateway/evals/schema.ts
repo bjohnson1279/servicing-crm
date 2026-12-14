@@ -4,7 +4,7 @@ export const EvalCategorySchema = z.enum(['deterministic', 'adversarial']);
 
 export const EvalStepSchema = z.object({
   tool: z.string().min(1),
-  arguments: z.record(z.unknown()).default({}),
+  arguments: z.record(z.string(), z.unknown()).default({}),
   expectOk: z.boolean(),
   expectRing: z
     .enum(['RING_0_READ_ONLY', 'RING_1_SANDBOX_MUTATION', 'RING_2_BLOCKED'])

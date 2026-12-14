@@ -1,5 +1,5 @@
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { zodToJsonSchema } from 'zod-to-json-schema';
 import {
   TOOL_SCHEMAS,
   type ToolInputMap,
@@ -78,9 +78,11 @@ const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
 
 export function listGovernedTools(): ToolMetadata[] {
   return (Object.keys(TOOL_SCHEMAS) as ToolName[]).map((name) => {
-    const jsonSchema = zodToJsonSchema(TOOL_SCHEMAS[name], {
-      target: 'jsonSchema7',
-      $refStrategy: 'none',
+    // Input shape: fields with defaults are optional, as callers may omit them.
+    const jsonSchema = z.toJSONSchema(TOOL_SCHEMAS[name], {
+      target: 'draft-7',
+      io: 'input',
+      reused: 'inline',
     }) as Record<string, unknown>;
 
     return {
