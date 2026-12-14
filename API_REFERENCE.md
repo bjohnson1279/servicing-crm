@@ -8,7 +8,7 @@ The platform operates across four interchangeable backends designed with identic
 - **GraphQL Apollo Server**: `http://localhost:3183/graphql`
 
 ### Formal Contract Specifications
-- **OpenAPI 3.1 Specification**: [`shared/contracts/openapi.yaml`](shared/contracts/openapi.yaml)
+- **OpenAPI 3.1 Specification**: [`shared/contracts/openapi.yaml`](shared/contracts/openapi.yaml). Lists every `/api/v1` REST operation of the four backends. CI checks each backend against it (`scripts/check-openapi-drift.mjs`): a backend that serves an undocumented route, or lacks a documented one, fails CI. Known parity gaps are recorded per operation in `x-missing-in` and may only shrink. To check locally, run the backend's route dump (`scripts/dump-routes.ts`, `scripts/dump_routes.py` or `scripts/dump-routes.php` with an output path), then `npm install --prefix .openapi-runtime --no-save yaml@2 && node scripts/check-openapi-drift.mjs express-api=routes.json`.
 - **GraphQL Core Schema**: [`shared/contracts/schema.graphql`](shared/contracts/schema.graphql)
 - **Domain Contracts & Schemas**:
   - Callbacks: [`callbacks.graphql`](shared/contracts/callbacks.graphql) | [`callbacks.prisma`](shared/contracts/callbacks.prisma)
