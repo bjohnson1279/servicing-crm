@@ -508,7 +508,7 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 | #24 | NOT STARTED |
 | #25 | PARTIAL |
 | #26 | PARTIAL |
-| #27 | NOT STARTED |
+| #27 | SHIPPED |
 | #28 | NOT STARTED |
 | #29 | NOT STARTED |
 | #30 | NOT STARTED |
@@ -804,8 +804,8 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #27: OSHA/EPA Safety Checklists
 
-**Status**: NOT STARTED (reconciled 2026-12-09)
-**Evidence**: Chemical compliance groundwork exists (Wave 66 verified catalog and service reports), but no safety checklist tables or PPE gate.
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `safety_checklists` / `job_safety_logs` tables and shared SQL `safety_api` plus the `jobs_safety_gate` trigger (`058`), called from all 4 backends (express-api#10, graphql-api#4, fastapi-api#6, laravel-api#4) at `/api/v1/safety`. Checklists apply to every job, to jobs using a pesticide or non-pesticide product from the verified catalog, or to one catalog product; any can require a PPE photo. A job cannot move to `in_progress` by any path (clock-in, status update, inspection start, callback return visit) until a safety log is on file, once the tenant has an active checklist. Logs are append-only and snapshot checklist text and product identity. Tech-portal pre-job checklist with camera PPE photo on the job page; admin-portal `/safety` page (admin-portal#1) with compliance rate by technician, jobs started without a log, template editor and audit CSV export. Tested in `tests/safety.integration.mjs` (PGlite).
 **Effort**: Medium
 
 **Scope**:

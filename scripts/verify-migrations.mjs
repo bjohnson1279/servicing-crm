@@ -28,6 +28,7 @@ const requiredFunctions = [
   'device_api',
   'catalog_api',
   'playbook_api',
+  'safety_api',
 ];
 
 const { rows } = await db.query(

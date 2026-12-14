@@ -138,6 +138,165 @@ components:
             - IN_PERSON
         summary:
           type: string
+    SafetyChecklistItem:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z0-9_]{1,40}$"
+        label:
+          type: string
+          maxLength: 300
+        required:
+          type: boolean
+          default: true
+    SafetyChecklistInput:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        description:
+          type: string
+          maxLength: 2000
+        regulation:
+          type: string
+          maxLength: 160
+          description: For example OSHA 29 CFR 1910.132 or EPA WPS 40 CFR 170.
+        scope:
+          type: string
+          enum: [all, pesticide, non_pesticide, product]
+        catalog_product_id:
+          type: string
+          format: uuid
+          description: Required when scope is product.
+        items:
+          type: array
+          minItems: 1
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/SafetyChecklistItem"
+        requires_ppe_photo:
+          type: boolean
+        active:
+          type: boolean
+        version:
+          type: integer
+          description: On update, the version being edited; a stale version returns 409.
+    SafetyChecklist:
+      allOf:
+        - $ref: "#/components/schemas/SafetyChecklistInput"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            tenant_id:
+              type: string
+              format: uuid
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+    SafetyLogInput:
+      type: object
+      properties:
+        product_ids:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        responses:
+          type: object
+          description: "Keyed by checklist id, then item key: { \"<checklist id>\": { \"gloves\": true } }."
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: boolean
+        ppe_photo_data_url:
+          type: string
+          description: data:image/ URL of the technician wearing PPE, at most 2 MB. Required when any applicable checklist requires it.
+        notes:
+          type: string
+          maxLength: 2000
+    SafetyLog:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        technician_id:
+          type: string
+          format: uuid
+        submitted_by:
+          type: string
+          format: uuid
+        products:
+          type: array
+          items:
+            type: object
+        checklists:
+          type: array
+          description: Snapshot of each applicable checklist as it was at submission.
+          items:
+            type: object
+        responses:
+          type: object
+        has_ppe_photo:
+          type: boolean
+        ppe_photo_data_url:
+          type: string
+          description: Only on GET /safety/logs/{id}.
+        notes:
+          type: string
+        submitted_at:
+          type: string
+          format: date-time
+        technician_email:
+          type: string
+        customer_name:
+          type: string
+        property_address:
+          type: string
+    SafetyRequirements:
+      type: object
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        job_status:
+          type: string
+        required:
+          type: boolean
+          description: True when the tenant has an active checklist, so the job cannot start without a safety log.
+        satisfied:
+          type: boolean
+        latest_log:
+          oneOf:
+            - $ref: "#/components/schemas/SafetyLog"
+            - type: "null"
+        products:
+          type: array
+          description: Active verified catalog products the technician may declare.
+          items:
+            type: object
+        selected_products:
+          type: array
+          items:
+            type: object
+        checklists:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyChecklist"
+        requires_ppe_photo:
+          type: boolean
   responses:
     Default:
       description: Response body not yet described in the contract.
@@ -2731,6 +2890,241 @@ paths:
       x-missing-in:
         - fastapi-api
         - laravel-api
+  /safety/checklists:
+    get:
+      operationId: getSafetyChecklists
+      summary: List safety checklist templates (staff may pass include_inactive=true).
+      description: "GET /safety/checklists"
+      tags:
+        - safety
+      parameters:
+        - name: include_inactive
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Checklist templates.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SafetyChecklist"
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postSafetyChecklists
+      summary: Create a safety checklist template (managers).
+      description: "POST /safety/checklists"
+      tags:
+        - safety
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyChecklistInput"
+      responses:
+        "200":
+          description: The saved checklist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyChecklist"
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/checklists/{id}:
+    post:
+      operationId: postSafetyChecklistsById
+      summary: Update a safety checklist template; bumps its version (managers).
+      description: "POST /safety/checklists/{id}"
+      tags:
+        - safety
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyChecklistInput"
+      responses:
+        "200":
+          description: The saved checklist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyChecklist"
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/jobs/{job_id}/logs:
+    post:
+      operationId: postSafetyJobsByJobIdLogs
+      summary: Submit the pre-job safety log for a job (assigned technician or staff).
+      description: "POST /safety/jobs/{job_id}/logs"
+      tags:
+        - safety
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyLogInput"
+      responses:
+        "200":
+          description: The recorded safety log, without photo data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyLog"
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/jobs/{job_id}/requirements:
+    get:
+      operationId: getSafetyJobsByJobIdRequirements
+      summary: What a job needs before it can start, for the chosen catalog products.
+      description: "GET /safety/jobs/{job_id}/requirements"
+      tags:
+        - safety
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: product_ids
+          in: query
+          description: Comma-separated catalog product ids the technician will apply.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Applicable checklists and gate status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyRequirements"
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/logs:
+    get:
+      operationId: getSafetyLogs
+      summary: Safety log audit export (staff).
+      description: "GET /safety/logs"
+      tags:
+        - safety
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: job_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: technician_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: One page of safety logs, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SafetyLog"
+                  has_more:
+                    type: boolean
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/logs/{id}:
+    get:
+      operationId: getSafetyLogsById
+      summary: One safety log with its PPE photo (staff or the assigned technician).
+      description: "GET /safety/logs/{id}"
+      tags:
+        - safety
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The safety log including ppe_photo_data_url.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyLog"
+        default:
+          $ref: "#/components/responses/Default"
+  /safety/summary:
+    get:
+      operationId: getSafetySummary
+      summary: Safety compliance dashboard numbers for a date range (staff).
+      description: "GET /safety/summary"
+      tags:
+        - safety
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
   /sales/pins:
     get:
       operationId: getSalesPins
