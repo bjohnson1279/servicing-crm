@@ -13,6 +13,10 @@ def jobs(actor, monkeypatch):
     callbacks=types.ModuleType('app.domains.crm.routes_callbacks')
     callbacks.callback_actor=actor
     monkeypatch.setitem(__import__('sys').modules,'app.domains.crm.routes_callbacks',callbacks)
+    survey=types.ModuleType('app.domains.crm.post_service_survey')
+    async def queue_post_service_survey(db,job_id): return None
+    survey.queue_post_service_survey=queue_post_service_survey
+    monkeypatch.setitem(__import__('sys').modules,'app.domains.crm.post_service_survey',survey)
     path=Path(__file__).resolve().parents[1]/'backends/fastapi-api/app/domains/dispatch/routes_jobs.py'
     spec=importlib.util.spec_from_file_location('job_adapter_under_test',path)
     module=importlib.util.module_from_spec(spec)
