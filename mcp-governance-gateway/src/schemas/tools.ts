@@ -110,6 +110,6 @@ export const ExecuteToolRequestSchema = z.object({
     'run_conformance_suite',
     'generate_pr_summary',
   ]),
-  arguments: z.record(z.unknown()).default({}),
+  arguments: z.record(z.string(), z.unknown()).default({}),
   traceId: z.string().min(8).max(128).optional(),
 });
