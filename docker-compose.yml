@@ -108,6 +108,7 @@ services:
       - NODE_ENV=${NODE_ENV:-development}
       - PORT=8000
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - CUSTOMER_PORTAL_URL=${CUSTOMER_PORTAL_URL:-http://localhost:3101}
       - ENABLE_BACKGROUND_JOBS=${EXPRESS_BACKGROUND_JOBS:-true}
     deploy: *default-backend-deploy
     healthcheck:
@@ -150,6 +151,7 @@ services:
       - REDIS_PORT=6379
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - CUSTOMER_PORTAL_URL=${CUSTOMER_PORTAL_URL:-http://localhost:3101}
       - APP_DEBUG=false
       - APP_ENV=${APP_ENV:-development}
     deploy: *default-backend-deploy
@@ -188,6 +190,7 @@ services:
       - NODE_ENV=${NODE_ENV:-development}
       - PORT=8000
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - CUSTOMER_PORTAL_URL=${CUSTOMER_PORTAL_URL:-http://localhost:3101}
       - ENABLE_BACKGROUND_JOBS=${GRAPHQL_BACKGROUND_JOBS:-false}
     deploy: *default-backend-deploy
     healthcheck:
@@ -222,6 +225,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - CUSTOMER_PORTAL_URL=${CUSTOMER_PORTAL_URL:-http://localhost:3101}
       - ENABLE_BACKGROUND_JOBS=${FASTAPI_BACKGROUND_JOBS:-false}
       - FASTAPI_ENV=${FASTAPI_ENV:-development}
     deploy: *default-backend-deploy

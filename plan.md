@@ -501,7 +501,7 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 | #17 | PARTIAL |
 | #18 | SHIPPED |
 | #19 | SHIPPED |
-| #20 | PARTIAL |
+| #20 | SHIPPED |
 | #21 | SHIPPED |
 | #22 | PARTIAL |
 | #23 | SHIPPED |
@@ -604,8 +604,8 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 
 ### Feature #20: Customer Satisfaction Surveys & NPS Scoring
 
-**Status**: PARTIAL (reconciled 2026-12-09)
-**Evidence**: `surveys` / `survey_responses` tables (`020`); survey REST parity incl. GraphQL (Wave 60, PR #217). Not evidenced: automated post-service delivery, NPS feed into churn score, NPS dashboard.
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `surveys` / `survey_responses` tables (`020`); survey REST parity incl. GraphQL (Wave 60, PR #217); customer-portal `SurveyWidget` at `/surveys/:id`; admin-portal `NpsDashboard` on `GET /surveys/nps-dashboard` with per-technician scores. Automated post-service delivery and NPS in the churn score via shared SQL `queue_post_service_survey` / `customer_nps_signal` (`057`), called from all 4 backends (express-api#9, graphql-api#3, fastapi-api#5, laravel-api#3): one survey per completed standard job, at most one per customer per 30 days, #19 SMS/email opt-outs honored, detractor −20 / promoter +10 on the nightly health score. Needs `CUSTOMER_PORTAL_URL` on each backend. Not done: admin-portal NPS trend chart over time.
 **Effort**: Medium
 
 **Scope**:
