@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs
+      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
 
   test-node-backends:
     needs: verify-source
@@ -77,6 +77,11 @@ jobs:
       - run: npx tsc --noEmit
       - name: Run required tests
         run: npm test -- --runInBand
+      - name: Check routes against the OpenAPI contract
+        run: |
+          npm install --prefix "$GITHUB_WORKSPACE/.openapi-runtime" --no-save --package-lock=false yaml@2
+          npx ts-node --transpile-only scripts/dump-routes.ts "$RUNNER_TEMP/routes.json"
+          node "$GITHUB_WORKSPACE/scripts/check-openapi-drift.mjs" "${{ matrix.backend }}=$RUNNER_TEMP/routes.json"
 
   test-fastapi:
     needs: verify-source
@@ -95,6 +100,14 @@ jobs:
         run: python -m pytest -q
       - name: Run adapter and authentication tests
         run: python -m pytest tests/test_*adapters.py tests/test_callback_auth.py -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check routes against the OpenAPI contract
+        run: |
+          npm install --prefix .openapi-runtime --no-save --package-lock=false yaml@2
+          python backends/fastapi-api/scripts/dump_routes.py "$RUNNER_TEMP/routes.json"
+          node scripts/check-openapi-drift.mjs "fastapi-api=$RUNNER_TEMP/routes.json"
 
   test-laravel:
     needs: verify-source
@@ -122,6 +135,16 @@ jobs:
           for suite in backends/laravel-api/tests/Unit/Domain/*/run_tests.php tests/*_auth.php; do
             php "$suite"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check routes against the OpenAPI contract
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: |
+          npm install --prefix .openapi-runtime --no-save --package-lock=false yaml@2
+          php backends/laravel-api/scripts/dump-routes.php "$RUNNER_TEMP/routes.json"
+          node scripts/check-openapi-drift.mjs "laravel-api=$RUNNER_TEMP/routes.json"
 
   test-canonical:
     needs: verify-source

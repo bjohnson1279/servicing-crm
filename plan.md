@@ -504,7 +504,7 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 | #20 | PARTIAL |
 | #21 | SHIPPED |
 | #22 | PARTIAL |
-| #23 | PARTIAL |
+| #23 | SHIPPED |
 | #24 | NOT STARTED |
 | #25 | PARTIAL |
 | #26 | PARTIAL |
@@ -648,8 +648,8 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 
 ### Feature #23: OpenAPI 3.1 Auto-Generation & Interactive API Docs
 
-**Status**: PARTIAL (reconciled 2026-12-09)
-**Evidence**: Hand-written `shared/contracts/openapi.yaml` (3.1) covers only `/auth/login`, `/jobs`, `/contracts`. Not done: per-backend generated docs, Apollo Sandbox, CI drift check.
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `shared/contracts/openapi.yaml` (3.1) now lists all 229 `/api/v1` operations across the four backends, with `x-missing-in` recording 59 known parity gaps. Each backend has a route dump script (express-api#8, graphql-api#2, fastapi-api#4, laravel-api#2); `scripts/check-openapi-drift.mjs` runs in the parent CI's backend jobs and fails on undocumented routes, missing operations and stale gap markers. Interactive docs already existed: FastAPI `/api/docs`, Laravel `/api/documentation`, Apollo local landing page, Express `swagger.ts`. Still open: most operations use a placeholder response; request/response schemas are only described for login, jobs and contracts.
 **Effort**: Low
 
 **Scope**:
