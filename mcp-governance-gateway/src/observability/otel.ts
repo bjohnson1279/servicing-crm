@@ -1,14 +1,14 @@
 import { SpanStatusCode, trace, type Span, type Tracer } from '@opentelemetry/api';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { Resource } from '@opentelemetry/resources';
+import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
-  BasicTracerProvider,
   BatchSpanProcessor,
   InMemorySpanExporter,
   SimpleSpanProcessor,
+  TracerProvider,
   type ReadableSpan,
   type SpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 
 export interface GatewayTelemetry {
@@ -23,18 +23,18 @@ export function createGatewayTelemetry(options?: {
   otlpEndpoint?: string;
 }): GatewayTelemetry {
   const memoryExporter = new InMemorySpanExporter();
-  const processors: SpanProcessor[] = [new SimpleSpanProcessor(memoryExporter)];
+  const processors: SpanProcessor[] = [new SimpleSpanProcessor({ exporter: memoryExporter })];
 
   const endpoint = options?.otlpEndpoint ?? process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
   if (endpoint && endpoint.trim().length > 0) {
     const otlpExporter = new OTLPTraceExporter({
       url: endpoint.endsWith('/v1/traces') ? endpoint : `${endpoint.replace(/\/$/, '')}/v1/traces`,
     });
-    processors.push(new BatchSpanProcessor(otlpExporter));
+    processors.push(new BatchSpanProcessor({ exporter: otlpExporter }));
   }
 
-  const provider = new BasicTracerProvider({
-    resource: new Resource({
+  const provider = new TracerProvider({
+    resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: 'servicing-crm-mcp-governance-gateway',
       [ATTR_SERVICE_VERSION]: '0.2.0',
     }),
