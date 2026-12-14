@@ -500,7 +500,7 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 | #16 | SHIPPED |
 | #17 | PARTIAL |
 | #18 | SHIPPED |
-| #19 | PARTIAL |
+| #19 | SHIPPED |
 | #20 | PARTIAL |
 | #21 | SHIPPED |
 | #22 | PARTIAL |
@@ -589,8 +589,8 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 
 ### Feature #19: Multi-Channel Notification Preferences & Opt-Out Management
 
-**Status**: PARTIAL (reconciled 2026-12-09)
-**Evidence**: `notification_preferences` table (`020`); customer-portal NotificationSettings (PR #209). Not evidenced: Twilio STOP auto-opt-out, one-click email unsubscribe.
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `notification_preferences` table (`020`); customer-portal NotificationSettings (PR #209); Twilio STOP/START keywords, signed webhooks, RFC 8058 one-click email unsubscribe and opt-out checks in every sender across all 4 backends (express-api#7, graphql-api#1, fastapi-api#3, laravel-api#1). Not done: quiet-hours enforcement at send time.
 **Effort**: Medium
 
 **Scope**:
