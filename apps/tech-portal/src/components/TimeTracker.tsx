@@ -2,6 +2,16 @@ import React, { useState } from 'react';
 import '../style.css';
 import { JobStatus } from '../domain/JobStatus';
 
+// Shows the server's reason, such as the safety checklist gate, when it gives one.
+async function serverError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    return typeof body?.error === 'string' && body.error ? body.error : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 interface TimeTrackerProps {
   jobId: string;
   onStatusChange?: (status: JobStatus) => void;
@@ -20,7 +30,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({ jobId, onStatusChange 
         method: 'POST',
         headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
       });
-      if (!res.ok) throw new Error('Failed to clock in');
+      if (!res.ok) throw new Error(await serverError(res, 'Failed to clock in'));
       onStatusChange?.(JobStatus.ON_SITE);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
@@ -38,7 +48,7 @@ export const TimeTracker: React.FC<TimeTrackerProps> = ({ jobId, onStatusChange 
         method: 'POST',
         headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
       });
-      if (!res.ok) throw new Error('Failed to clock out');
+      if (!res.ok) throw new Error(await serverError(res, 'Failed to clock out'));
       onStatusChange?.(JobStatus.COMPLETED);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
