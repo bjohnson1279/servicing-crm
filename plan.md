@@ -505,7 +505,7 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 | #21 | SHIPPED |
 | #22 | PARTIAL |
 | #23 | SHIPPED |
-| #24 | NOT STARTED |
+| #24 | SHIPPED |
 | #25 | PARTIAL |
 | #26 | PARTIAL |
 | #27 | SHIPPED |
@@ -663,8 +663,8 @@ Statuses for Features #16–#32 below were reconciled against the repo, migratio
 
 ### Feature #24: Recurring Service Visit Calendar & Customer Reminders
 
-**Status**: NOT STARTED (reconciled 2026-12-09)
-**Evidence**: No calendar endpoint, calendar UI, or pre-visit reminder cron found.
+**Status**: SHIPPED (2026-12-15)
+**Evidence**: Migration `059_visit_calendar_reminders.sql` (`visit_calendar_api`, `queue_visit_reminders`, `visit_reminders` ledger), `GET /api/v1/visit-calendar/projected` and `GET|PUT /api/v1/visit-calendar/settings` in all four backends, each backend's pre-visit cron calling `queue_visit_reminders()` every 15 minutes, admin MasterCalendar projected visits and reminder switches, customer ServiceCalendar countdown, `tests/visits.integration.mjs`. Reminders honor #19 opt-outs and SMS quiet hours; 48-hour reminders are on by default, same-day and completed notices start off per tenant.
 **Effort**: Medium
 
 **Scope**:

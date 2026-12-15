@@ -26,6 +26,64 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ProjectedVisit:
+      type: object
+      description: Feature #24. A visit an active recurring service contract will produce, with no booked job within a week of its date.
+      properties:
+        id:
+          type: string
+          description: projected-{contractId}-{ordinal}
+        title:
+          type: string
+        start:
+          type: string
+          format: date
+        allDay:
+          type: boolean
+        status:
+          type: string
+          enum: [projected]
+        color:
+          type: string
+        contractId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        propertyId:
+          type: string
+          format: uuid
+        cadence:
+          type: string
+          enum: [MONTHLY, BI_MONTHLY, QUARTERLY, SEMI_ANNUALLY, ANNUALLY]
+    VisitReminderSettings:
+      type: object
+      description: Feature #24. Reminders honor the #19 opt-outs and SMS quiet hours.
+      properties:
+        reminder_48h:
+          type: boolean
+          description: Remind 24 to 48 hours before a visit. On by default.
+        reminder_same_day:
+          type: boolean
+          description: Remind on the morning of a visit (from 07:00 local time). Off by default.
+        completed_notice:
+          type: boolean
+          description: Confirm a completed visit. Off by default.
+        timezone:
+          type: string
+        last_7_days:
+          type: object
+          properties:
+            reminder_48h:
+              type: integer
+            reminder_same_day:
+              type: integer
+            completed_notice:
+              type: integer
+            not_reachable:
+              type: integer
+              description: Notices skipped because the customer opted out of every channel or has no contact.
     User:
       type: object
       properties:
@@ -3356,6 +3414,87 @@ paths:
           schema:
             type: string
       responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /visit-calendar/projected:
+    get:
+      operationId: getVisitCalendarProjected
+      summary: Projected visits from active recurring contracts that nobody has booked yet (staff see all, customers their own).
+      description: "GET /visit-calendar/projected"
+      tags:
+        - visit-calendar
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: through
+          in: query
+          required: true
+          description: At most 62 days after from. Past dates are never projected.
+          schema:
+            type: string
+            format: date-time
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Calendar events, one per projected visit.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectedVisit"
+        default:
+          $ref: "#/components/responses/Default"
+  /visit-calendar/settings:
+    get:
+      operationId: getVisitCalendarSettings
+      summary: The tenant's visit reminder switches and last-7-day counts (managers).
+      description: "GET /visit-calendar/settings"
+      tags:
+        - visit-calendar
+      responses:
+        "200":
+          description: Reminder settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisitReminderSettings"
+        default:
+          $ref: "#/components/responses/Default"
+    put:
+      operationId: putVisitCalendarSettings
+      summary: Switch visit reminders on or off (managers).
+      description: "PUT /visit-calendar/settings"
+      tags:
+        - visit-calendar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reminder_48h:
+                  type: boolean
+                reminder_same_day:
+                  type: boolean
+                completed_notice:
+                  type: boolean
+      responses:
+        "200":
+          description: Reminder settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisitReminderSettings"
         default:
           $ref: "#/components/responses/Default"
   /webhooks/stripe:
