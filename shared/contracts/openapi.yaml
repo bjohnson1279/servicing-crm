@@ -16,9 +16,7 @@ servers:
     description: FastAPI (Python)
 security:
   - bearerAuth: []
-x-undocumented-routes:
-  fastapi-api:
-    - POST /webhooks/stripe/stripe/webhook
+x-undocumented-routes: {}
 components:
   securitySchemes:
     bearerAuth:
@@ -1579,9 +1577,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - express-api
-        - graphql-api
   /customers:
     get:
       operationId: getCustomers
@@ -2268,10 +2263,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - express-api
-        - fastapi-api
-        - laravel-api
     post:
       operationId: postInventoryChemicalLogs
       summary: POST /inventory/chemical-logs
@@ -2321,8 +2312,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - laravel-api
   /inventory/orders:
     get:
       operationId: getInventoryOrders
@@ -2332,8 +2321,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - laravel-api
     post:
       operationId: postInventoryOrders
       summary: POST /inventory/orders
@@ -2342,8 +2329,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - laravel-api
   /inventory/purchase-orders:
     get:
       operationId: getInventoryPurchaseOrders
@@ -2353,8 +2338,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - fastapi-api
     post:
       operationId: postInventoryPurchaseOrders
       summary: POST /inventory/purchase-orders
@@ -2363,8 +2346,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - fastapi-api
   /jobs:
     get:
       operationId: getJobs
@@ -2521,10 +2502,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - express-api
-        - fastapi-api
-        - laravel-api
   /marketing/followups:
     post:
       operationId: postMarketingFollowups
@@ -2534,10 +2511,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - graphql-api
-        - fastapi-api
-        - laravel-api
   /playbooks:
     get:
       operationId: getPlaybooks
@@ -2945,9 +2918,6 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
-      x-missing-in:
-        - fastapi-api
-        - laravel-api
   /safety/checklists:
     get:
       operationId: getSafetyChecklists
