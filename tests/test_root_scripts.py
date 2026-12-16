@@ -247,15 +247,33 @@ def test_run_conformance_runner_all_branches(tmp_path):
         rc.generate_markdown_report(bad_json, 0.5, {})
         rc.generate_markdown_report(reports_dir / "missing.json", 0.5, {})
 
-    # run_conformance with 0 online backends, --e2e, and --domain filter
+    # run_conformance fails with code 2 when required backend is offline (strict default)
     with patch.object(rc, "REPORTS_DIR", reports_dir), \
          patch.object(rc, "run_preflight", return_value={"express": False, "fastapi": False, "graphql": False, "laravel": False}), \
          patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as mock_sub:
         code = rc.run_conformance(backend="express", domain="dispatch", run_e2e=True)
+        assert code == 2
+        mock_sub.assert_not_called()
+
+    # run_conformance with allow_offline=True executes pytest with backend & domain filters
+    with patch.object(rc, "REPORTS_DIR", reports_dir), \
+         patch.object(rc, "run_preflight", return_value={"express": False, "fastapi": False, "graphql": False, "laravel": False}), \
+         patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as mock_sub:
+        code = rc.run_conformance(backend="express", domain="dispatch", run_e2e=True, allow_offline=True)
         assert code == 0
         invoked = mock_sub.call_args[0][0]
-        assert "-k" in invoked and "dispatch" in invoked
+        assert "-k" in invoked and "express and dispatch" in invoked
         assert str(rc.TESTS_DIR / "e2e") in invoked
+        assert mock_sub.call_args[1]["env"]["CONFORMANCE_ALLOW_OFFLINE"] == "1"
+
+    # check_backend_health accepts fastify-api for express target
+    fastify_client = MagicMock()
+    resp_fastify = MagicMock(status_code=200)
+    resp_fastify.json.return_value = {"service": "fastify-api"}
+    fastify_client.__enter__.return_value.get.return_value = resp_fastify
+    with patch.object(rc, "is_tcp_open", return_value=True), patch("httpx.Client", return_value=fastify_client):
+        ok, _ = rc.check_backend_health("express", rc.BACKEND_CONFIGS["express"])
+        assert ok is True
 
     # main() CLI dispatch: --preflight and default conformance run
     with patch("sys.argv", ["run_conformance.py", "--preflight"]), \
@@ -264,9 +282,71 @@ def test_run_conformance_runner_all_branches(tmp_path):
             rc.main()
         assert exc.value.code == 0
 
-    with patch("sys.argv", ["run_conformance.py", "--domain", "billing", "--e2e"]), \
+    with patch("sys.argv", ["run_conformance.py", "--domain", "billing", "--e2e", "--allow-offline"]), \
          patch.object(rc, "run_conformance", return_value=0) as mock_rc:
         with pytest.raises(SystemExit) as exc:
             rc.main()
         assert exc.value.code == 0
-        mock_rc.assert_called_once_with(backend="all", domain="billing", run_e2e=True)
+        mock_rc.assert_called_once_with(backend="all", domain="billing", run_e2e=True, allow_offline=True)
+
+
+@pytest.mark.asyncio
+async def test_e2e_sales_to_settlement_chains_all_six_stages():
+    """Verify the 6-stage E2E lifecycle chains IDs from canvass pin through payment settlement and pest risk."""
+    from unittest.mock import AsyncMock
+    from tests.e2e.test_lifecycle_sales_to_settlement import test_full_business_lifecycle
+
+    def make_resp(payload, status_code=200):
+        r = MagicMock(status_code=status_code, text=str(payload))
+        r.json.return_value = payload
+        return r
+
+    calls = []
+
+    async def fake_post(url, **kwargs):
+        calls.append(("POST", url, kwargs.get("json")))
+        if url == "/api/v1/sales/pins":
+            return make_resp({"id": "pin-1", "status": "SOLD"}, 201)
+        if url == "/api/v1/agreements/generate":
+            return make_resp({"id": "agr-1", "status": "DRAFT"}, 201)
+        if url == "/api/v1/agreements/agr-1/sign":
+            return make_resp({"id": "agr-1", "status": "SIGNED", "contractId": "ctr-1"}, 200)
+        if url == "/api/v1/inventory/items":
+            return make_resp({"id": "inv-item-1"}, 201)
+        if url == "/api/v1/jobs":
+            return make_resp({"id": "job-1", "status": "scheduled"}, 201)
+        if url == "/api/v1/dispatch/auto-schedule":
+            return make_resp({"scheduled": 1}, 200)
+        if url == "/api/v1/jobs/job-1/clock-in":
+            return make_resp({"id": "job-1", "status": "in_progress"}, 200)
+        if url == "/api/v1/jobs/job-1/chemical-logs":
+            assert kwargs["json"]["inventoryItemId"] == "inv-item-1"
+            return make_resp({"id": "chem-1"}, 201)
+        if url == "/api/v1/jobs/job-1/clock-out":
+            return make_resp({"id": "job-1", "status": "completed"}, 200)
+        if url == "/api/v1/finance/invoices":
+            assert kwargs["json"]["jobId"] == "job-1"
+            return make_resp({"id": "invoice-1", "status": "unpaid"}, 201)
+        if url == "/api/v1/finance/payments":
+            assert kwargs["json"]["invoiceId"] == "invoice-1"
+            return make_resp({"id": "pay-1", "status": "completed"}, 201)
+        if url == "/api/v1/analytics/pest-risk/recalculate":
+            return make_resp({"success": True, "count": 1}, 200)
+        raise AssertionError(f"Unexpected POST {url}")
+
+    async def fake_get(url, **kwargs):
+        calls.append(("GET", url, None))
+        if url == "/api/v1/inventory/epa-report":
+            return make_resp({"totalApplications": 1}, 200)
+        if url == "/api/v1/finance/report":
+            return make_resp({"mrr": 175.0, "arr": 2100.0}, 200)
+        if url == "/api/v1/analytics/pest-risk/heatmap":
+            return make_resp([{"propertyId": "prop-1", "overallRiskScore": 42}], 200)
+        raise AssertionError(f"Unexpected GET {url}")
+
+    fake_client = MagicMock()
+    fake_client.post = AsyncMock(side_effect=fake_post)
+    fake_client.get = AsyncMock(side_effect=fake_get)
+
+    await test_full_business_lifecycle(fake_client, {"customerId": "cust-1", "propertyId": "prop-1"})
+    assert len(calls) == 15

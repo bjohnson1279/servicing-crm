@@ -54,6 +54,14 @@ def is_tcp_open(url: str, timeout: float = 0.1) -> bool:
         return False
 
 
+EXPECTED_SERVICES = {
+    "express": {"express-api", "fastify-api"},
+    "fastapi": {"fastapi-api"},
+    "graphql": {"graphql-api"},
+    "laravel": {"laravel-api"},
+}
+
+
 @lru_cache(maxsize=32)
 def resolve_backend_url(backend_name: str) -> str:
     """Find reachable URL for backend verifying service identity, or return empty string if offline."""
@@ -66,7 +74,7 @@ def resolve_backend_url(backend_name: str) -> str:
     if backend_name in FALLBACK_BACKENDS and FALLBACK_BACKENDS[backend_name] not in candidates:
         candidates.append(FALLBACK_BACKENDS[backend_name])
 
-    expected_service = f"{backend_name}-api"
+    expected_services = EXPECTED_SERVICES.get(backend_name, {f"{backend_name}-api"})
 
     for url in candidates:
         if not is_tcp_open(url):
@@ -78,7 +86,7 @@ def resolve_backend_url(backend_name: str) -> str:
                         resp = client.get(f"{url}{path}")
                         if resp.status_code == 200:
                             data = resp.json()
-                            if data.get("service") == expected_service:
+                            if data.get("service") in expected_services:
                                 return url
                     except Exception:
                         pass
@@ -96,18 +104,42 @@ def backend_name(request) -> str:
 def backend_base_url(backend_name: str) -> str:
     url = resolve_backend_url(backend_name)
     if not url:
-        pytest.skip(f"Backend '{backend_name}' is offline")
+        allow_offline = os.getenv("CONFORMANCE_ALLOW_OFFLINE", "").lower() in ("1", "true", "yes")
+        if allow_offline:
+            pytest.skip(f"Backend '{backend_name}' is offline")
+        pytest.fail(
+            f"Required backend '{backend_name}' is offline. "
+            "Start the backend stack or set CONFORMANCE_ALLOW_OFFLINE=1 to skip offline targets."
+        )
     return url
+
+
+async def _resolve_bearer_token(base_url: str) -> str:
+    token = os.getenv("CONFORMANCE_BEARER_TOKEN", "").strip()
+    if token:
+        return token
+    email = os.getenv("CONFORMANCE_AUTH_EMAIL", "").strip()
+    password = os.getenv("CONFORMANCE_AUTH_PASSWORD", "").strip()
+    if email and password:
+        async with httpx.AsyncClient(base_url=base_url, timeout=10.0) as auth_client:
+            resp = await auth_client.post("/api/v1/auth/login", json={"email": email, "password": password})
+            if resp.status_code == 200:
+                data = resp.json()
+                return str(data.get("token") or data.get("accessToken") or "")
+    return ""
 
 
 @pytest_asyncio.fixture
 async def api_client(backend_base_url: str) -> AsyncGenerator[httpx.AsyncClient, None]:
-    """Asynchronous HTTP client pre-configured with tenant context and default headers."""
+    """Asynchronous HTTP client pre-configured with tenant context and optional signed Bearer auth."""
     headers = {
-        "X-Tenant-Id": DEFAULT_TENANT_ID,
+        "X-Tenant-Id": os.getenv("CONFORMANCE_TENANT_ID", DEFAULT_TENANT_ID),
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
+    token = await _resolve_bearer_token(backend_base_url)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     async with httpx.AsyncClient(
         base_url=backend_base_url,
         headers=headers,

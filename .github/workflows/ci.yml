@@ -20,18 +20,27 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
       - name: Check for merge conflict markers
         run: |
           if git grep -n -I -E '^(<{7}|={7}|>{7}|\|{7})([[:space:]]|$)'; then
             echo "::error::Resolve merge conflict markers before merging."
             exit 1
           fi
-      - name: Require application source
+      - name: Require all portal and backend manifests
         run: |
-          for component in apps/tech-portal; do
-            manifest=package.json
-            if [ ! -s "$component/$manifest" ]; then
-              echo "::error::Required source is missing: $component/$manifest. Tests cannot be skipped."
+          for manifest in \
+            apps/tech-portal/package.json \
+            apps/admin-portal/package.json \
+            apps/customer-portal/package.json \
+            backends/express-api/package.json \
+            backends/graphql-api/package.json \
+            backends/fastapi-api/requirements.txt \
+            backends/laravel-api/composer.json; do
+            if [ ! -s "$manifest" ]; then
+              echo "::error::Required source is missing: $manifest. Tests cannot be skipped."
               exit 1
             fi
           done
@@ -46,31 +55,10 @@ jobs:
           node-version: '22'
       - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs
 
-  build-portals:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        portal: [tech-portal]
-    defaults:
-      run:
-        working-directory: apps/${{ matrix.portal }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - name: Run required portal tests
-        run: npm test
-      - run: npm run build
-
   verify-migrations:
     needs: verify-source
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -82,11 +70,147 @@ jobs:
           npm --prefix .callback-test-runtime install --no-save @electric-sql/pglite
       - name: Replay canonical SQL migrations
         run: node scripts/verify-migrations.mjs
+      - name: Run all 9 PGlite domain integration suites
+        run: |
+          for suite in tests/*.integration.mjs; do
+            echo "Running $suite..."
+            node "$suite"
+          done
+
+  test-root-adapters:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install root test dependencies
+        run: python -m pip install -r tests/requirements.txt
+      - name: Run root Python adapter and script tests
+        run: python -m pytest -q tests/test_*.py
+
+  test-express-api:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backends/express-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - name: Run Express API tests with coverage gate
+        run: npm test
+
+  test-graphql-api:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backends/graphql-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - name: Run GraphQL API tests with coverage gate
+        run: npm test
+
+  test-fastapi-api:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backends/fastapi-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - name: Verify FastAPI app import
+        run: python -c "from app.main import app; print('OK')"
+      - name: Run FastAPI pytest with 95% coverage gate
+        run: python -m pytest -q
+
+  test-laravel-api:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backends/laravel-api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, sqlite3, mbstring
+      - name: Lint all Laravel PHP source files
+        run: |
+          find app -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Run Laravel standalone unit test suites
+        run: |
+          for runner in $(find tests/Unit -name "run_*.php" | sort); do
+            echo "Running $runner..."
+            php "$runner"
+          done
+
+  build-portals:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        portal: [tech-portal, admin-portal, customer-portal]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.portal }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Run required portal tests
+        run: npm test
+      - run: npm run build
 
   ci-required:
     name: CI required
     if: ${{ always() }}
-    needs: [verify-source, ci-policy, build-portals, verify-migrations]
+    needs: [verify-source, ci-policy, verify-migrations, test-root-adapters, test-express-api, test-graphql-api, test-fastapi-api, test-laravel-api, build-portals]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -36,7 +36,7 @@ async def test_pest_risk_prediction_for_property(api_client: httpx.AsyncClient, 
         data = resp.json()
         assert_conformance(data, expected_schema="PestRiskPrediction")
     else:
-        assert resp.status_code in [200, 404, 500]
+        assert resp.status_code == 404, f"Expected 200 or 404, got {resp.status_code}: {resp.text}"
 
 
 @pytest.mark.asyncio
