@@ -491,6 +491,32 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ---
 
+## Roadmap status (reconciled 2026-12-09)
+
+Statuses for Features #16–#32 below were reconciled against the repo, migrations, merged PRs (Waves 45–72) and docs. Each feature carries an **Evidence** line. `apps/admin-portal`, `apps/customer-portal` and the four backends are not on GitHub (they are submodule pointers without a `.gitmodules`), so evidence for them comes from migrations, PR titles, README and API reference rather than their source.
+
+| # | Status |
+|:---:|---|
+| #16 | SHIPPED |
+| #17 | PARTIAL |
+| #18 | SHIPPED |
+| #19 | SHIPPED |
+| #20 | SHIPPED |
+| #21 | SHIPPED |
+| #22 | PARTIAL |
+| #23 | SHIPPED |
+| #24 | SHIPPED |
+| #25 | PARTIAL |
+| #26 | PARTIAL |
+| #27 | SHIPPED |
+| #28 | NOT STARTED |
+| #29 | NOT STARTED |
+| #30 | NOT STARTED |
+| #31 | NOT STARTED |
+| #32 | NOT STARTED |
+
+---
+
 ## **Phase 7: Platform Hardening & Feature Expansion (Features #16–#25)**
 
 *Added: October 2, 2026 — Based on comprehensive gap analysis of all backends, frontends, schema, and infrastructure.*
@@ -514,7 +540,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #16: Territory & DNK Management UI (Admin Portal)
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (reconciled 2026-12-09)
+**Evidence**: README Sales domain (polygon drawing, quotas, DNK compliance); territory controller tests in PRs #180/#181; Sales conformance suite. Admin-portal source is not on GitHub, so the UI was not re-verified here.
 **Effort**: Low — Backend CRUD is 100% complete across all 4 backends. This is frontend-only.
 
 **Scope**:
@@ -533,7 +560,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #17: API Rate Limiting & Usage Metering
 
-**Status**: NOT STARTED
+**Status**: PARTIAL (reconciled 2026-12-09)
+**Evidence**: `api_usage_metrics` table (`020_platform_hardening.sql`); Express rate limiter tested (PR #149). Not evidenced: limiter in FastAPI/Laravel/GraphQL, admin usage dashboard.
 **Effort**: Low — Redis already provisioned on port 3120.
 
 **Scope**:
@@ -547,7 +575,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #18: Audit Trail & Activity Logging System
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (reconciled 2026-12-09)
+**Evidence**: `audit_logs` table (`020`); tenant-scoped `GET /api/v1/audit-logs` in all 4 backends (Wave 58, PR #215); live ActivityFeed (Wave 57, PR #214).
 **Effort**: Medium
 
 **Scope**:
@@ -560,7 +589,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #19: Multi-Channel Notification Preferences & Opt-Out Management
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `notification_preferences` table (`020`); customer-portal NotificationSettings (PR #209); Twilio STOP/START keywords, signed webhooks, RFC 8058 one-click email unsubscribe and opt-out checks in every sender across all 4 backends (express-api#7, graphql-api#1, fastapi-api#3, laravel-api#1). Not done: quiet-hours enforcement at send time.
 **Effort**: Medium
 
 **Scope**:
@@ -574,7 +604,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #20: Customer Satisfaction Surveys & NPS Scoring
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `surveys` / `survey_responses` tables (`020`); survey REST parity incl. GraphQL (Wave 60, PR #217); customer-portal `SurveyWidget` at `/surveys/:id`; admin-portal `NpsDashboard` on `GET /surveys/nps-dashboard` with per-technician scores. Automated post-service delivery and NPS in the churn score via shared SQL `queue_post_service_survey` / `customer_nps_signal` (`057`), called from all 4 backends (express-api#9, graphql-api#3, fastapi-api#5, laravel-api#3): one survey per completed standard job, at most one per customer per 30 days, #19 SMS/email opt-outs honored, detractor −20 / promoter +10 on the nightly health score. Needs `CUSTOMER_PORTAL_URL` on each backend. Not done: admin-portal NPS trend chart over time.
 **Effort**: Medium
 
 **Scope**:
@@ -589,7 +620,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #21: Customer Self-Service Booking & Rescheduling
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (reconciled 2026-12-09)
+**Evidence**: Booking REST parity (Wave 60, PR #217); slot-overlap checks and repeat-customer auto-approval in all 4 backends (Wave 72, PRs #229/#234). Reschedule notice/blackout rules not re-verified.
 **Effort**: Medium-High
 
 **Scope**:
@@ -602,7 +634,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #22: Technician Time Tracking & Labor Cost Analytics
 
-**Status**: NOT STARTED
+**Status**: PARTIAL (reconciled 2026-12-09)
+**Evidence**: Job time columns (`020`); clock-in/clock-out transitions (`023_job_authorization.sql`); tech-portal `TimeTracker.tsx`; contract P&L (Wave 64). Not evidenced: GPS verification, drive time capture, timesheet approval, labor cost reports.
 **Effort**: Medium
 
 **Scope**:
@@ -615,7 +648,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #23: OpenAPI 3.1 Auto-Generation & Interactive API Docs
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `shared/contracts/openapi.yaml` (3.1) now lists all 229 `/api/v1` operations across the four backends, with `x-missing-in` recording 59 known parity gaps. Each backend has a route dump script (express-api#8, graphql-api#2, fastapi-api#4, laravel-api#2); `scripts/check-openapi-drift.mjs` runs in the parent CI's backend jobs and fails on undocumented routes, missing operations and stale gap markers. Interactive docs already existed: FastAPI `/api/docs`, Laravel `/api/documentation`, Apollo local landing page, Express `swagger.ts`. Still open: most operations use a placeholder response; request/response schemas are only described for login, jobs and contracts.
 **Effort**: Low
 
 **Scope**:
@@ -629,7 +663,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #24: Recurring Service Visit Calendar & Customer Reminders
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (2026-12-15)
+**Evidence**: Migration `059_visit_calendar_reminders.sql` (`visit_calendar_api`, `queue_visit_reminders`, `visit_reminders` ledger), `GET /api/v1/visit-calendar/projected` and `GET|PUT /api/v1/visit-calendar/settings` in all four backends, each backend's pre-visit cron calling `queue_visit_reminders()` every 15 minutes, admin MasterCalendar projected visits and reminder switches, customer ServiceCalendar countdown, `tests/visits.integration.mjs`. Reminders honor #19 opt-outs and SMS quiet hours; 48-hour reminders are on by default, same-day and completed notices start off per tenant.
 **Effort**: Medium
 
 **Scope**:
@@ -642,7 +677,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 
 ### Feature #25: Scheduled Report Generation & Export Engine
 
-**Status**: NOT STARTED
+**Status**: PARTIAL (reconciled 2026-12-09)
+**Evidence**: Admin-portal ReportBuilder (PR #206); `GET /api/v1/finance/report` and `/inventory/epa-report`. Not evidenced: CSV/PDF export endpoints, scheduled delivery.
 **Effort**: Medium-High
 
 **Scope**:
@@ -652,6 +688,8 @@ All phases depend on: **Prisma ORM v5.10, Express API (ports 8002/8003), JWT aut
 - Admin Portal: Report builder UI with template selection, date range picker, and delivery schedule configuration.
 
 # Phase 8: Backlog Implementation Plan
+
+> **Numbering note:** the `(#N)` tags in this section predate the Phase 7 table and do not match it. Mapping: Time Tracking = Feature #22, OpenAPI = #23, Calendar & Reminders = #24, Report Export = #25. See the reconciled statuses above.
 
 This plan details the technical execution strategy for the remaining features on our roadmap. As with previous phases, every feature will be implemented with **100% parity** across all 4 backends (Express, FastAPI, Laravel, GraphQL) and integrated into the React frontends.
 
@@ -755,7 +793,8 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #26: Offline Vector Maps & Routing (Technician PWA)
 
-**Status**: NOT STARTED
+**Status**: PARTIAL (reconciled 2026-12-09)
+**Evidence**: Background sync groundwork: tech-portal offline queues (`offlineQueue`, `callbackOfflineQueue`, `playbookOfflineQueue`); online Leaflet/OSRM routing (Wave 57). Not done: offline map tiles, offline routing.
 **Effort**: High
 
 **Scope**:
@@ -765,7 +804,8 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #27: OSHA/EPA Safety Checklists
 
-**Status**: NOT STARTED
+**Status**: SHIPPED (2026-12-14)
+**Evidence**: `safety_checklists` / `job_safety_logs` tables and shared SQL `safety_api` plus the `jobs_safety_gate` trigger (`058`), called from all 4 backends (express-api#10, graphql-api#4, fastapi-api#6, laravel-api#4) at `/api/v1/safety`. Checklists apply to every job, to jobs using a pesticide or non-pesticide product from the verified catalog, or to one catalog product; any can require a PPE photo. A job cannot move to `in_progress` by any path (clock-in, status update, inspection start, callback return visit) until a safety log is on file, once the tenant has an active checklist. Logs are append-only and snapshot checklist text and product identity. Tech-portal pre-job checklist with camera PPE photo on the job page; admin-portal `/safety` page (admin-portal#1) with compliance rate by technician, jobs started without a log, template editor and audit CSV export. Tested in `tests/safety.integration.mjs` (PGlite).
 **Effort**: Medium
 
 **Scope**:
@@ -776,7 +816,8 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #28: Dynamic Pricing Engine (AI/ML)
 
-**Status**: NOT STARTED
+**Status**: NOT STARTED (reconciled 2026-12-09)
+**Evidence**: No pricing rules or recommended-price fields found.
 **Effort**: High
 
 **Scope**:
@@ -787,7 +828,8 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #29: Barcode/QR Material Scanning
 
-**Status**: NOT STARTED
+**Status**: NOT STARTED (reconciled 2026-12-09)
+**Evidence**: Device QR codes (Wave 62) cover bait-station devices, not material/SKU barcodes; the QR plumbing may be reusable.
 **Effort**: Medium
 
 **Scope**:
@@ -797,7 +839,7 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #30: LLM Triage Chatbot
 
-**Status**: NOT STARTED
+**Status**: NOT STARTED (reconciled 2026-12-09)
 **Effort**: Medium-High
 
 **Scope**:
@@ -808,7 +850,7 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #31: Fleet Management & Telematics
 
-**Status**: NOT STARTED
+**Status**: NOT STARTED (reconciled 2026-12-09)
 **Effort**: High
 
 **Scope**:
@@ -818,7 +860,7 @@ This plan details the technical execution strategy for the remaining features on
 
 ### Feature #32: Integrated VoIP Web Dialer
 
-**Status**: NOT STARTED
+**Status**: NOT STARTED (reconciled 2026-12-09)
 **Effort**: Medium
 
 **Scope**:

@@ -1,0 +1,91 @@
+name: MCP Governance Gateway CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'mcp-governance-gateway/**'
+      - '.github/workflows/mcp-governance-gateway.yml'
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'mcp-governance-gateway/**'
+      - 'tests/**'
+      - '.github/workflows/mcp-governance-gateway.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-unit-and-typecheck:
+    name: Gateway Typecheck, Build & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp-governance-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mcp-governance-gateway/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  gateway-docker-smoke:
+    name: Sandbox Image Build & Non-Root Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build non-root sandbox image
+        run: |
+          docker build -t servicing-crm-sandbox:ci -f mcp-governance-gateway/docker/Dockerfile.sandbox .
+      - name: Verify non-root UID 10001 and hardened flags
+        run: |
+          UID_OUT=$(docker run --rm --user 10001:10001 --cap-drop=ALL --security-opt=no-new-privileges:true --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --network=none servicing-crm-sandbox:ci "id -u")
+          echo "Sandbox UID: $UID_OUT"
+          test "$UID_OUT" = "10001"
+
+  gateway-eval-harness:
+    name: Automated Eval Harness (Deterministic + Adversarial)
+    needs: [gateway-unit-and-typecheck]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp-governance-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mcp-governance-gateway/package-lock.json
+      - run: npm ci
+      - name: Run 15-task eval replay benchmark
+        run: npm run eval:replay
+      - name: Publish scorecard to step summary
+        if: always()
+        run: |
+          if [ -f evals/reports/latest.md ]; then
+            cat evals/reports/latest.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload eval scorecard artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-governance-eval-scorecard
+          path: |
+            mcp-governance-gateway/evals/reports/latest.json
+            mcp-governance-gateway/evals/reports/latest.md
+          if-no-files-found: warn

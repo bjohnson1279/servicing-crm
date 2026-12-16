@@ -1,15 +1,5 @@
 // Keep this list aligned with ci-required.needs in .github/workflows/ci.yml.
-const required = [
-  'verify-source',
-  'ci-policy',
-  'verify-migrations',
-  'test-root-adapters',
-  'test-express-api',
-  'test-graphql-api',
-  'test-fastapi-api',
-  'test-laravel-api',
-  'build-portals',
-];
+const required = ['verify-source', 'ci-policy', 'test-node-backends', 'test-fastapi', 'test-laravel', 'test-canonical', 'build-portals', 'verify-migrations', 'docker-build'];
 
 try {
   const results = JSON.parse(process.env.CI_RESULTS ?? '{}');

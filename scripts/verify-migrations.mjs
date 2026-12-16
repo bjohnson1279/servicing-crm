@@ -379,58 +379,6 @@ assert.ok(unmatchableSlot, 'Expected unmatchable job in auto_schedule output');
 assert.equal(unmatchableSlot.technicianId, null, 'Job with unavailable required skill must remain unassigned');
 assert.equal(unmatchableSlot.matchedSkills, false);
 
-// Verify Feature #27: OSHA/EPA Safety Checklists & PPE Photo Verification Gate
-const checklist = await callApi('safety_api', 'create_checklist', {
-  name: 'Restricted Use Pesticide Pre-Job Safety',
-  chemical_classification: 'RESTRICTED_USE_PESTICIDE',
-  required_ppe: ['gloves', 'respirator', 'goggles'],
-  items: [
-    { key: 'label_read', label: 'EPA product label reviewed', required: true },
-    { key: 'sds_on_truck', label: 'SDS sheet on vehicle', required: true },
-  ],
-  require_ppe_photo: true,
-});
-assert.ok(checklist.id, 'Expected created safety checklist id');
-
-const gateBefore = await callApi('safety_api', 'job_gate', {
-  job_id: job.id,
-  chemical_classification: 'RESTRICTED_USE_PESTICIDE',
-});
-assert.equal(gateBefore.ready_for_in_progress, false, 'Job must be blocked before PPE safety verification');
-
-let missingPpeRejected = false;
-try {
-  await callApi('safety_api', 'verify', {
-    job_id: job.id,
-    checklist_id: checklist.id,
-    responses: { label_read: true, sds_on_truck: true },
-  });
-} catch (err) {
-  missingPpeRejected = String(err.message).includes('PPE photo verification is required');
-}
-assert.equal(missingPpeRejected, true, 'Missing PPE photo must be rejected');
-
-const safetyLog = await callApi('safety_api', 'verify', {
-  job_id: job.id,
-  checklist_id: checklist.id,
-  ppe_photo_url: 'https://cdn.example.test/ppe-123.jpg',
-  responses: { label_read: true, sds_on_truck: true },
-  notes: 'All PPE verified',
-});
-assert.equal(safetyLog.passed, true);
-assert.equal(safetyLog.ppe_verified, true);
-
-const gateAfter = await callApi('safety_api', 'job_gate', {
-  job_id: job.id,
-  chemical_classification: 'RESTRICTED_USE_PESTICIDE',
-});
-assert.equal(gateAfter.ready_for_in_progress, true, 'Job must pass safety gate after verified PPE log');
-
-const safetyDashboard = await callApi('safety_api', 'compliance_dashboard');
-assert.equal(safetyDashboard.active_checklists, 1);
-assert.equal(safetyDashboard.passed_logs, 1);
-assert.equal(Number(safetyDashboard.compliance_rate_pct), 100);
-
 // Verify Feature #29: Barcode/QR Material Scanning & Atomic Inventory Consumption
 const { rows: [scanItem] } = await db.query(
   `INSERT INTO inventory_items (tenant_id, name, sku, quantity, minimum_threshold, unit_cost, location)

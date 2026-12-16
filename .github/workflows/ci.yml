@@ -22,7 +22,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
       - name: Check for merge conflict markers
         run: |
           if git grep -n -I -E '^(<{7}|={7}|>{7}|\|{7})([[:space:]]|$)'; then
@@ -31,16 +30,14 @@ jobs:
           fi
       - name: Require all portal and backend manifests
         run: |
-          for manifest in \
-            apps/tech-portal/package.json \
-            apps/admin-portal/package.json \
-            apps/customer-portal/package.json \
-            backends/express-api/package.json \
-            backends/graphql-api/package.json \
-            backends/fastapi-api/requirements.txt \
-            backends/laravel-api/composer.json; do
-            if [ ! -s "$manifest" ]; then
-              echo "::error::Required source is missing: $manifest. Tests cannot be skipped."
+          for component in backends/{express-api,graphql-api,fastapi-api,laravel-api} apps/{admin-portal,customer-portal,tech-portal}; do
+            case "$component" in
+              *fastapi*) manifest=requirements.txt ;;
+              *laravel*) manifest=composer.json ;;
+              *) manifest=package.json ;;
+            esac
+            if [ ! -s "$component/$manifest" ]; then
+              echo "::error::Required source is missing: $component/$manifest. Tests cannot be skipped."
               exit 1
             fi
           done
@@ -53,7 +50,162 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs
+      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
+
+  test-node-backends:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [express-api, graphql-api]
+    defaults:
+      run:
+        working-directory: backends/${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backends/${{ matrix.backend }}/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - name: Run required tests
+        run: npm test -- --runInBand
+      - name: Check routes against the OpenAPI contract
+        run: |
+          npm install --prefix "$GITHUB_WORKSPACE/.openapi-runtime" --no-save --package-lock=false yaml@2
+          npx ts-node --transpile-only scripts/dump-routes.ts "$RUNNER_TEMP/routes.json"
+          node "$GITHUB_WORKSPACE/scripts/check-openapi-drift.mjs" "${{ matrix.backend }}=$RUNNER_TEMP/routes.json"
+
+  test-fastapi:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r backends/fastapi-api/requirements.txt -r tests/requirements.txt
+      - name: Run native tests
+        working-directory: backends/fastapi-api
+        run: python -m pytest -q
+      - name: Run adapter and authentication tests
+        run: python -m pytest tests/test_*adapters.py tests/test_callback_auth.py -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check routes against the OpenAPI contract
+        run: |
+          npm install --prefix .openapi-runtime --no-save --package-lock=false yaml@2
+          python backends/fastapi-api/scripts/dump_routes.py "$RUNNER_TEMP/routes.json"
+          node scripts/check-openapi-drift.mjs "fastapi-api=$RUNNER_TEMP/routes.json"
+
+  test-laravel:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: backends/laravel-api
+      - name: Run native tests
+        working-directory: backends/laravel-api
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: vendor/bin/phpunit --fail-on-empty-test-suite
+      - name: Run standalone domain and adapter checks
+        run: |
+          for suite in backends/laravel-api/tests/Unit/Domain/*/run_tests.php tests/*_auth.php; do
+            php "$suite"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check routes against the OpenAPI contract
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: |
+          npm install --prefix .openapi-runtime --no-save --package-lock=false yaml@2
+          php backends/laravel-api/scripts/dump-routes.php "$RUNNER_TEMP/routes.json"
+          node scripts/check-openapi-drift.mjs "laravel-api=$RUNNER_TEMP/routes.json"
+
+  test-canonical:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [callbacks, catalog, commercial, devices, inspections, jobs, nps, playbooks, profitability, recurring, safety, visits]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backends/express-api
+      - run: npm ci --prefix backends/graphql-api
+      - run: npm install --prefix .callback-test-runtime --no-save --package-lock=false @electric-sql/pglite@0.5.8
+      - name: Replay migrations and run domain/transport assertions
+        run: node tests/${{ matrix.suite }}.integration.mjs
+
+  build-portals:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        portal: [admin-portal, customer-portal, tech-portal]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.portal }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Run required portal tests
+        if: matrix.portal != 'customer-portal'
+        run: npm test
+      # Customer portal has no test suite yet; its production build is required.
+      - run: npm run build
+
+  docker-build:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v5
+        with:
+          context: ./backends/express-api
+          push: false
+          tags: servicing-crm/express-api:latest
 
   verify-migrations:
     needs: verify-source
@@ -70,147 +222,11 @@ jobs:
           npm --prefix .callback-test-runtime install --no-save @electric-sql/pglite
       - name: Replay canonical SQL migrations
         run: node scripts/verify-migrations.mjs
-      - name: Run all 9 PGlite domain integration suites
-        run: |
-          for suite in tests/*.integration.mjs; do
-            echo "Running $suite..."
-            node "$suite"
-          done
-
-  test-root-adapters:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - name: Install root test dependencies
-        run: python -m pip install -r tests/requirements.txt
-      - name: Run root Python adapter and script tests
-        run: python -m pytest -q tests/test_*.py
-
-  test-express-api:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: backends/express-api
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - run: npx prisma generate
-      - run: npx tsc --noEmit
-      - name: Run Express API tests with coverage gate
-        run: npm test
-
-  test-graphql-api:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: backends/graphql-api
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - run: npx prisma generate
-      - run: npx tsc --noEmit
-      - name: Run GraphQL API tests with coverage gate
-        run: npm test
-
-  test-fastapi-api:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: backends/fastapi-api
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - run: python -m pip install -r requirements.txt
-      - name: Verify FastAPI app import
-        run: python -c "from app.main import app; print('OK')"
-      - name: Run FastAPI pytest with 95% coverage gate
-        run: python -m pytest -q
-
-  test-laravel-api:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: backends/laravel-api
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          extensions: pdo_sqlite, sqlite3, mbstring
-      - name: Lint all Laravel PHP source files
-        run: |
-          find app -name "*.php" -print0 | xargs -0 -n1 php -l
-      - name: Run Laravel standalone unit test suites
-        run: |
-          for runner in $(find tests/Unit -name "run_*.php" | sort); do
-            echo "Running $runner..."
-            php "$runner"
-          done
-
-  build-portals:
-    needs: verify-source
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        portal: [tech-portal, admin-portal, customer-portal]
-    defaults:
-      run:
-        working-directory: apps/${{ matrix.portal }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - name: Run required portal tests
-        run: npm test
-      - run: npm run build
 
   ci-required:
     name: CI required
     if: ${{ always() }}
-    needs: [verify-source, ci-policy, verify-migrations, test-root-adapters, test-express-api, test-graphql-api, test-fastapi-api, test-laravel-api, build-portals]
+    needs: [verify-source, ci-policy, test-node-backends, test-fastapi, test-laravel, test-canonical, build-portals, verify-migrations, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

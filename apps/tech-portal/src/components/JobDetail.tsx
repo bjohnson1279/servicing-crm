@@ -8,6 +8,7 @@ import InspectionWorkspace from './inspections/InspectionWorkspace';
 import DeviceWorkspace from './devices/DeviceWorkspace';
 import CatalogWorkspace from './catalog/CatalogWorkspace';
 import PlaybookWorkspace from './playbooks/PlaybookWorkspace';
+import SafetyWorkspace from './safety/SafetyWorkspace';
 import { LazyDetails } from './LazyDetails';
 import { JobStatus } from '../domain/JobStatus';
 
@@ -26,6 +27,7 @@ export const JobDetail: React.FC = () => {
   return (
     <div>
       <h2>Job Detail - {id}</h2>
+      <LazyDetails summary="Pre-job safety checklist (required before clock-in)"><SafetyWorkspace jobId={id} /></LazyDetails>
       <LazyDetails summary="Property service playbook"><PlaybookWorkspace jobId={id} /></LazyDetails>
       <LazyDetails summary="Inspection findings"><InspectionWorkspace mode="technician" jobId={id} /></LazyDetails>
       <LazyDetails summary="Property devices"><DeviceWorkspace mode="technician" jobId={id} /></LazyDetails>
