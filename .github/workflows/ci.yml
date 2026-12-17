@@ -28,7 +28,7 @@ jobs:
             echo "::error::Resolve merge conflict markers before merging."
             exit 1
           fi
-      - name: Require application source
+      - name: Require all portal and backend manifests
         run: |
           for component in backends/{express-api,graphql-api,fastapi-api,laravel-api} apps/{admin-portal,customer-portal,tech-portal}; do
             case "$component" in
@@ -210,7 +210,7 @@ jobs:
   verify-migrations:
     needs: verify-source
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

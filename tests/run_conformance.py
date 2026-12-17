@@ -70,9 +70,17 @@ def is_tcp_open(url: str, timeout: float = 0.1) -> bool:
         return False
 
 
+EXPECTED_SERVICES = {
+    "express": {"express-api", "fastify-api"},
+    "fastapi": {"fastapi-api"},
+    "graphql": {"graphql-api"},
+    "laravel": {"laravel-api"},
+}
+
+
 def check_backend_health(backend_key: str, cfg: dict) -> tuple[bool, str]:
     candidates = [cfg["primary_url"], cfg["fallback_url"]]
-    expected_service = f"{backend_key}-api"
+    expected_services = EXPECTED_SERVICES.get(backend_key, {f"{backend_key}-api"})
 
     for url in candidates:
         if not is_tcp_open(url):
@@ -84,7 +92,7 @@ def check_backend_health(backend_key: str, cfg: dict) -> tuple[bool, str]:
                         resp = client.get(f"{url}{path}")
                         if resp.status_code == 200:
                             data = resp.json()
-                            if data.get("service") == expected_service:
+                            if data.get("service") in expected_services:
                                 return True, url
                     except Exception:
                         pass
@@ -108,17 +116,19 @@ def run_preflight() -> dict:
 
 
 
-def run_conformance(backend: str = "all", domain: str = "all", run_e2e: bool = False):
+def run_conformance(backend: str = "all", domain: str = "all", run_e2e: bool = False, allow_offline: bool = False):
     preflight = run_preflight()
-    online_count = sum(1 for v in preflight.values() if v)
-
-    if online_count == 0:
-        print("\n[!] No live backend servers were detected on localhost ports (8000, 8002, 8003, 8004).")
-        print("[*] You can launch backends via 'docker-compose up -d' or start individual services locally.")
-        print("[*] Running unit and schema validation checks...\n")
+    required_targets = list(BACKEND_CONFIGS.keys()) if backend == "all" else [backend]
+    offline_targets = [t for t in required_targets if not preflight.get(t)]
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     report_file = REPORTS_DIR / "conformance_report.json"
+
+    if offline_targets and not allow_offline:
+        print(f"\n[!] Conformance failed: required backend(s) offline: {', '.join(offline_targets)}")
+        print("[*] Start the stack via 'docker compose --profile all up -d' or pass --allow-offline for partial runs.\n")
+        generate_markdown_report(report_file, 0.0, preflight)
+        return 2
 
     cmd = [
         sys.executable,
@@ -133,13 +143,24 @@ def run_conformance(backend: str = "all", domain: str = "all", run_e2e: bool = F
     if run_e2e:
         cmd.append(str(TESTS_DIR / "e2e"))
 
+    k_filters = []
+    if backend != "all":
+        k_filters.append(backend)
     if domain != "all":
-        cmd.extend(["-k", domain])
+        k_filters.append(domain)
+    if k_filters:
+        cmd.extend(["-k", " and ".join(k_filters)])
+
+    env = os.environ.copy()
+    if allow_offline:
+        env["CONFORMANCE_ALLOW_OFFLINE"] = "1"
+    else:
+        env.pop("CONFORMANCE_ALLOW_OFFLINE", None)
 
     print(f"\n[*] Executing test suite: {' '.join(cmd)}\n")
 
     start_time = time.time()
-    result = subprocess.run(cmd, cwd=str(ROOT_DIR))
+    result = subprocess.run(cmd, cwd=str(ROOT_DIR), env=env)
     elapsed = time.time() - start_time
 
     # Generate Markdown Summary Matrix
@@ -230,6 +251,7 @@ def main():
     parser.add_argument("--domain", default="all", help="Filter by domain (e.g. dispatch, billing, crm, sales, analytics)")
     parser.add_argument("--e2e", action="store_true", help="Include End-to-End operational lifecycle suite")
     parser.add_argument("--preflight", action="store_true", help="Run only pre-flight port and server health probes")
+    parser.add_argument("--allow-offline", action="store_true", help="Skip offline backends instead of failing")
 
     args = parser.parse_args()
 
@@ -237,7 +259,12 @@ def main():
         run_preflight()
         sys.exit(0)
 
-    exit_code = run_conformance(backend=args.backend, domain=args.domain, run_e2e=args.e2e)
+    exit_code = run_conformance(
+        backend=args.backend,
+        domain=args.domain,
+        run_e2e=args.e2e,
+        allow_offline=args.allow_offline,
+    )
     sys.exit(exit_code)
 
 
