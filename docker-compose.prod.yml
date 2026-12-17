@@ -50,6 +50,21 @@ services:
           cpus: '0.5'
           memory: 256M
 
+  laravel-scheduler:
+    restart: always
+    environment:
+      - APP_ENV=production
+      - APP_DEBUG=false
+    volumes: []
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+
   graphql-api:
     restart: always
     environment:

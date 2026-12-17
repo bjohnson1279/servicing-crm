@@ -50,9 +50,11 @@ middleware may record read requests.
 
 When all backends share one database, only one implementation should run
 background workers. Express is enabled by default; GraphQL and Python are
-disabled. Override EXPRESS_BACKGROUND_JOBS, GRAPHQL_BACKGROUND_JOBS and
-FASTAPI_BACKGROUND_JOBS in .env when selecting a different worker owner.
-Laravel's scheduler is not started by the HTTP container.
+disabled. Override EXPRESS_BACKGROUND_JOBS, GRAPHQL_BACKGROUND_JOBS,
+FASTAPI_BACKGROUND_JOBS and LARAVEL_BACKGROUND_JOBS in .env when selecting a
+different worker owner. Laravel's HTTP container does not run its schedule; the
+`laravel-scheduler` service runs `php artisan schedule:work`, and its schedule
+is empty unless LARAVEL_BACKGROUND_JOBS=true.
 
 These switches prevent concurrent processors in the comparison stack; they do
 not implement distributed locking or change the deferred recurring-generation
