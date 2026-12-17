@@ -3505,3 +3505,313 @@ paths:
         - express-api
         - graphql-api
         - fastapi-api
+  /booking/{jobId}/reschedule:
+    post:
+      operationId: postBookingReschedule
+      summary: Reschedule an existing booking subject to notice and blackout rules
+      tags:
+        - booking
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+      x-missing-in:
+        - graphql-api
+  /booking/{jobId}/cancel:
+    post:
+      operationId: postBookingCancel
+      summary: Cancel an existing booking subject to notice window rules
+      tags:
+        - booking
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+      x-missing-in:
+        - graphql-api
+  /inventory-scan/lookup:
+    get:
+      operationId: getInventoryScanLookup
+      summary: Look up an inventory item by barcode or QR code
+      tags:
+        - inventory-scan
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /inventory-scan/history:
+    get:
+      operationId: getInventoryScanHistory
+      summary: List barcode/QR material consumption scan history
+      tags:
+        - inventory-scan
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /inventory-scan/consume:
+    post:
+      operationId: postInventoryScanConsume
+      summary: Atomically consume scanned inventory and log chemical application
+      tags:
+        - inventory-scan
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /inventory-scan/items/{id}/barcode:
+    post:
+      operationId: postInventoryScanItemBarcode
+      summary: Assign a barcode or QR code to an inventory item
+      tags:
+        - inventory-scan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /pricing/rules:
+    get:
+      operationId: getPricingRules
+      summary: List dynamic pricing rules
+      tags:
+        - pricing
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postPricingRules
+      summary: Create or update a dynamic pricing rule
+      tags:
+        - pricing
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /pricing/recommend:
+    post:
+      operationId: postPricingRecommend
+      summary: Compute a dynamic pricing recommendation with margin floor
+      tags:
+        - pricing
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /pricing/margin-analytics:
+    get:
+      operationId: getPricingMarginAnalytics
+      summary: Retrieve pricing evaluation and margin analytics
+      tags:
+        - pricing
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /fleet/vehicles:
+    get:
+      operationId: getFleetVehicles
+      summary: List fleet vehicles
+      tags:
+        - fleet
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postFleetVehicles
+      summary: Register a fleet vehicle
+      tags:
+        - fleet
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /fleet/vehicles/{id}/telematics:
+    post:
+      operationId: postFleetVehicleTelematics
+      summary: Ingest GPS, odometer, fuel, and safety telematics for a vehicle
+      tags:
+        - fleet
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /fleet/maintenance:
+    get:
+      operationId: getFleetMaintenance
+      summary: List fleet maintenance logs
+      tags:
+        - fleet
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /fleet/vehicles/{id}/maintenance:
+    post:
+      operationId: postFleetVehicleMaintenance
+      summary: Record a maintenance event for a fleet vehicle
+      tags:
+        - fleet
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /fleet/dashboard:
+    get:
+      operationId: getFleetDashboard
+      summary: Retrieve fleet health, maintenance, and low-fuel dashboard summary
+      tags:
+        - fleet
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /triage/articles:
+    get:
+      operationId: getTriageArticles
+      summary: List triage knowledge-base articles
+      tags:
+        - triage
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postTriageArticles
+      summary: Create or update a triage knowledge-base article
+      tags:
+        - triage
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /triage/message:
+    post:
+      operationId: postTriageMessage
+      summary: Process a customer triage message with RAG intent detection
+      tags:
+        - triage
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /triage/sessions:
+    get:
+      operationId: getTriageSessions
+      summary: List customer triage chatbot sessions
+      tags:
+        - triage
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /triage/sessions/{id}/handoff:
+    post:
+      operationId: postTriageSessionHandoff
+      summary: Hand off a triage session to a live CSR chat conversation
+      tags:
+        - triage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /voip/config:
+    get:
+      operationId: getVoipConfig
+      summary: Get WebRTC VoIP dialer configuration
+      tags:
+        - voip
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /voip/calls:
+    get:
+      operationId: getVoipCalls
+      summary: List VoIP call records
+      tags:
+        - voip
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postVoipCalls
+      summary: Initiate an outbound click-to-call VoIP session
+      tags:
+        - voip
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /voip/calls/{id}/complete:
+    post:
+      operationId: postVoipCallComplete
+      summary: Complete a VoIP call and auto-create a contact log entry
+      tags:
+        - voip
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /offline-sync/map-packs:
+    get:
+      operationId: getOfflineSyncMapPacks
+      summary: List offline vector map packs
+      tags:
+        - offline-sync
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postOfflineSyncMapPacks
+      summary: Register or update an offline vector map pack
+      tags:
+        - offline-sync
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /offline-sync/route-bundle:
+    get:
+      operationId: getOfflineSyncRouteBundle
+      summary: Retrieve a technician offline route bundle
+      tags:
+        - offline-sync
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+    post:
+      operationId: postOfflineSyncRouteBundle
+      summary: Prepare a technician offline route bundle
+      tags:
+        - offline-sync
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /offline-sync/events:
+    post:
+      operationId: postOfflineSyncEvents
+      summary: Idempotently sync queued offline technician events
+      tags:
+        - offline-sync
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
