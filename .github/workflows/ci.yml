@@ -121,18 +121,21 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, pdo_sqlite, sqlite3
-          coverage: none
+          coverage: pcov
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist
         working-directory: backends/laravel-api
-      - name: Run native tests
+      - name: Run native tests with a line-coverage floor
         working-directory: backends/laravel-api
         env:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-        run: vendor/bin/phpunit --fail-on-empty-test-suite
-      - name: Run standalone domain and adapter checks
         run: |
-          for suite in backends/laravel-api/tests/Unit/Domain/*/run_tests.php tests/*_auth.php; do
+          vendor/bin/phpunit --fail-on-empty-test-suite --coverage-clover "$RUNNER_TEMP/laravel-clover.xml"
+          php scripts/check-coverage.php "$RUNNER_TEMP/laravel-clover.xml" 95
+      - name: Run standalone domain, adapter and stubbed controller checks
+        run: |
+          set -e
+          for suite in backends/laravel-api/tests/Unit/*/run*.php backends/laravel-api/tests/Unit/Domain/*/run_tests.php tests/*_auth.php; do
             php "$suite"
           done
       - uses: actions/setup-node@v4
@@ -186,10 +189,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - name: Run required portal tests
-        if: matrix.portal != 'customer-portal'
-        run: npm test
-      # Customer portal has no test suite yet; its production build is required.
+      - name: Run required portal tests with coverage floors
+        run: npm run test:coverage
       - run: npm run build
 
   docker-build:

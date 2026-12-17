@@ -162,6 +162,47 @@ services:
       retries: 5
       start_period: 90s
 
+  # Runs Laravel's console schedule (App\Console\Kernel::defineSchedule) with
+  # `schedule:work`. Off by default like the GraphQL and FastAPI workers: set
+  # LARAVEL_BACKGROUND_JOBS=true (and EXPRESS_BACKGROUND_JOBS=false) to make
+  # Laravel the worker owner.
+  laravel-scheduler:
+    build:
+      context: ./backends/laravel-api
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - laravel-storage:/var/www/html/storage
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - crm-internal
+    profiles:
+      - laravel
+      - polyglot
+      - all
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - APP_KEY=${LARAVEL_APP_KEY:?Set LARAVEL_APP_KEY in .env}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=${POSTGRES_DB}
+      - DB_USERNAME=${POSTGRES_USER}
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - CUSTOMER_PORTAL_URL=${CUSTOMER_PORTAL_URL:-http://localhost:3101}
+      - APP_DEBUG=false
+      - APP_ENV=${APP_ENV:-development}
+      - ENABLE_BACKGROUND_JOBS=${LARAVEL_BACKGROUND_JOBS:-false}
+    deploy: *default-backend-deploy
+
   graphql-api:
     build:
       context: ./backends/graphql-api
