@@ -82,7 +82,7 @@ jobs:
           fi
       - name: Upload eval scorecard artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mcp-governance-eval-scorecard
           path: |
