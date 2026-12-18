@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/ci-gate.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
+      - run: node --test tests/ci-gate.test.mjs tests/tier1-automerge.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
 
   test-node-backends:
     needs: verify-source

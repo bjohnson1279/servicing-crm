@@ -144,7 +144,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    if: github.event_name == 'pull_request' && (contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'dependabot') || contains(github.actor, 'bolt') || contains(github.actor, 'palette') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette'))
+    # Dependabot PRs are gated separately by .github/workflows/dependabot-automerge.yml (Tier 1 policy).
+    if: github.event_name == 'pull_request' && !contains(github.actor, 'dependabot') && (contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'bolt') || contains(github.actor, 'palette') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette'))
     steps:
       - name: Enable Auto-Merge
         env:
