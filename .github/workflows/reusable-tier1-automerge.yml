@@ -1,0 +1,186 @@
+name: Reusable Tier 1 Dependabot Auto-Merge
+
+# Reusable workflow for safely auto-merging Tier 1 Dependabot pull requests.
+# Security model:
+#   - Designed to be called from `on: pull_request_target` workflows ONLY.
+#   - NEVER checks out PR code (`actions/checkout` is intentionally absent).
+#   - Requires BOTH `github.actor` and `github.event.pull_request.user.login`
+#     to equal `dependabot[bot]`.
+#   - Fails closed if base branch protection or required status checks are missing,
+#     so no PR can ever auto-merge without passing the repository's test suite.
+
+on:
+  workflow_call:
+    inputs:
+      allow-minor:
+        description: "Allow version-update:semver-minor PRs in Tier 1 auto-merge"
+        type: boolean
+        required: false
+        default: true
+      allow-gitsubmodule:
+        description: "Allow PRs whose updated dependencies are exclusively gitsubmodule"
+        type: boolean
+        required: false
+        default: false
+      merge-method:
+        description: "GitHub merge method (squash, merge, or rebase)"
+        type: string
+        required: false
+        default: "squash"
+      required-check:
+        description: "Required status check context expected in base branch protection (e.g. 'CI' or 'CI required')"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  tier1-automerge:
+    name: Tier 1 Auto-Merge Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Evaluate Tier 1 eligibility
+        id: classify
+        env:
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_TYPE: ${{ steps.metadata.outputs.dependency-type }}
+          DEPENDENCY_GROUP: ${{ steps.metadata.outputs.dependency-group }}
+          UPDATED_DEPS_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          ALLOW_MINOR: ${{ inputs.allow-minor }}
+          ALLOW_GITSUBMODULE: ${{ inputs.allow-gitsubmodule }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const updateType = (process.env.UPDATE_TYPE || "").trim();
+            const allowMinor = process.env.ALLOW_MINOR === "true";
+            const allowGitsubmodule = process.env.ALLOW_GITSUBMODULE === "true";
+            const mergeMethod = (process.env.MERGE_METHOD || "squash").trim();
+
+            if (!["squash", "merge", "rebase"].includes(mergeMethod)) {
+              console.error(`::error::Invalid merge-method "${mergeMethod}". Expected squash, merge, or rebase.`);
+              process.exit(1);
+            }
+
+            let deps = [];
+            try {
+              const parsed = JSON.parse(process.env.UPDATED_DEPS_JSON || "[]");
+              if (Array.isArray(parsed)) deps = parsed;
+            } catch (err) {
+              console.error(`::error::Failed to parse updated-dependencies-json: ${err.message}`);
+              process.exit(1);
+            }
+
+            const ecosystems = [...new Set(deps.map(d => d && d["package-ecosystem"]).filter(Boolean))];
+            const onlyGitsubmodule = deps.length > 0 && deps.every(d => d && d["package-ecosystem"] === "gitsubmodule");
+
+            let eligible = false;
+            let reason = "";
+
+            if (updateType === "version-update:semver-patch") {
+              eligible = true;
+              reason = "Tier 1 eligible: semver-patch update";
+            } else if (updateType === "version-update:semver-minor") {
+              if (allowMinor) {
+                eligible = true;
+                reason = "Tier 1 eligible: semver-minor update";
+              } else {
+                reason = "Held for manual review: semver-minor auto-merge is disabled";
+              }
+            } else if (updateType === "version-update:semver-major") {
+              reason = "Held for manual review: semver-major update is outside Tier 1";
+            } else if (onlyGitsubmodule && allowGitsubmodule) {
+              eligible = true;
+              reason = "Tier 1 eligible: internal gitsubmodule pointer update";
+            } else {
+              reason = `Held for manual review: update-type="${updateType || "none"}" ecosystems=[${ecosystems.join(",")}]`;
+            }
+
+            console.log(reason);
+            console.log(`Details: dependency-type=${process.env.DEPENDENCY_TYPE || "n/a"}, group=${process.env.DEPENDENCY_GROUP || "none"}, ecosystems=[${ecosystems.join(",")}]`);
+
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `eligible=${eligible}\n`);
+            fs.appendFileSync(out, `reason=${reason.replace(/[\r\n]+/g, " ")}\n`);
+          '
+
+      - name: Verify base branch protection and required test checks (fail-closed)
+        if: steps.classify.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          REQUIRED_CHECK: ${{ inputs.required-check }}
+        run: |
+          BRANCH_JSON=$(gh api "repos/${REPO}/branches/${BASE_REF}")
+          REPO_JSON=$(gh api "repos/${REPO}")
+          BRANCH_JSON="$BRANCH_JSON" REPO_JSON="$REPO_JSON" node -e '
+            const branch = JSON.parse(process.env.BRANCH_JSON || "{}");
+            const repo = JSON.parse(process.env.REPO_JSON || "{}");
+            const expected = (process.env.REQUIRED_CHECK || "").trim();
+
+            if (repo.allow_auto_merge !== true) {
+              console.error(`::error::Repository ${process.env.REPO} does not have allow_auto_merge enabled. Refusing to auto-merge.`);
+              process.exit(1);
+            }
+
+            if (branch.protected !== true || !branch.protection || branch.protection.enabled !== true) {
+              console.error(`::error::Base branch "${process.env.BASE_REF}" is not protected. Refusing to auto-merge without required CI gates.`);
+              process.exit(1);
+            }
+
+            const rsc = branch.protection.required_status_checks || {};
+            const contexts = new Set([
+              ...(Array.isArray(rsc.contexts) ? rsc.contexts : []),
+              ...(Array.isArray(rsc.checks) ? rsc.checks.map(c => c && c.context).filter(Boolean) : []),
+            ]);
+
+            if (contexts.size === 0) {
+              console.error(`::error::Base branch "${process.env.BASE_REF}" has no required status checks configured. Refusing to auto-merge.`);
+              process.exit(1);
+            }
+
+            if (expected && !contexts.has(expected)) {
+              console.error(`::error::Required status check "${expected}" is not enforced on "${process.env.BASE_REF}" (found: [${[...contexts].join(", ")}]). Refusing to auto-merge.`);
+              process.exit(1);
+            }
+
+            console.log(`Branch protection verified on "${process.env.BASE_REF}": required checks = [${[...contexts].join(", ")}]`);
+          '
+
+      - name: Enable GitHub auto-merge (gated on required test suites)
+        if: steps.classify.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          gh pr merge "$PR_URL" --auto "--${MERGE_METHOD}" --delete-branch
+
+      - name: Ensure auto-merge is disabled for non-Tier-1 PRs
+        if: steps.classify.outputs.eligible != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          AUTO_MERGE=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$AUTO_MERGE" = "true" ]; then
+            echo "Disabling previously enabled auto-merge because PR is no longer Tier 1 eligible."
+            gh pr merge "$PR_URL" --disable-auto
+          else
+            echo "PR is outside Tier 1; leaving open for manual review."
+          fi
