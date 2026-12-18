@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: node --test tests/ci-gate.test.mjs tests/tier1-automerge.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -100,7 +100,7 @@ jobs:
         run: python -m pytest -q
       - name: Run adapter and authentication tests
         run: python -m pytest tests/test_*adapters.py tests/test_callback_auth.py -q
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Check routes against the OpenAPI contract
@@ -138,7 +138,7 @@ jobs:
           for suite in backends/laravel-api/tests/Unit/*/run*.php backends/laravel-api/tests/Unit/Domain/*/run_tests.php tests/*_auth.php; do
             php "$suite"
           done
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Check routes against the OpenAPI contract
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci --prefix backends/express-api
@@ -185,7 +185,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci
@@ -214,7 +214,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install PGlite runtime
@@ -232,7 +232,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Require every validation job to pass
