@@ -1,0 +1,25 @@
+name: Tier 1 Dependabot Auto-Merge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tier1-automerge:
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: ./.github/workflows/reusable-tier1-automerge.yml
+    with:
+      allow-minor: true
+      allow-gitsubmodule: true
+      merge-method: squash
+      required-check: CI required
