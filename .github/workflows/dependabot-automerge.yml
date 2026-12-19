@@ -23,3 +23,5 @@ jobs:
       allow-gitsubmodule: true
       merge-method: squash
       required-check: CI required
+    secrets:
+      AUTOMATION_TOKEN: ${{ secrets.DEPENDABOT_AUTOMATION_TOKEN }}

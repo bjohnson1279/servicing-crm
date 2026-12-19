@@ -32,6 +32,15 @@ on:
         type: string
         required: false
         default: ""
+    secrets:
+      AUTOMATION_TOKEN:
+        description: >-
+          Optional fine-grained PAT of a user with write access. When set, auto-merge is
+          enabled as that user, so the eventual merge counts as theirs and triggers push
+          workflows on the default branch (CI and the Dependabot rebase queue). Merges done
+          through GITHUB_TOKEN-enabled auto-merge trigger no workflows at all. Dependabot-triggered
+          runs can only read Dependabot secrets, so store it there as well as in Actions secrets.
+        required: false
 
 permissions:
   contents: write
@@ -165,16 +174,20 @@ jobs:
       - name: Enable GitHub auto-merge (gated on required test suites)
         if: steps.classify.outputs.eligible == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN != '' }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           MERGE_METHOD: ${{ inputs.merge-method }}
         run: |
+          if [ "$HAS_AUTOMATION_TOKEN" != "true" ]; then
+            echo "::warning::AUTOMATION_TOKEN is not set. Auto-merge will be enabled as github-actions[bot], so the merge will not trigger CI or the rebase queue on the default branch."
+          fi
           gh pr merge "$PR_URL" --auto "--${MERGE_METHOD}" --delete-branch
 
       - name: Ensure auto-merge is disabled for non-Tier-1 PRs
         if: steps.classify.outputs.eligible != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN || secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
           AUTO_MERGE=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')

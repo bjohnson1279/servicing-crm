@@ -1,0 +1,158 @@
+name: Reusable Dependabot Rebase Queue
+
+# Keeps auto-merge-enabled Dependabot PRs up to date with the default branch.
+#
+# Why this exists: every repo requires branches to be up to date before merging
+# (strict required status checks). Dependabot only rebases on its own when a PR
+# has merge conflicts, so a PR that is merely "behind" sits blocked forever even
+# though auto-merge is on. This workflow asks Dependabot to rebase instead.
+#
+# Design:
+#   - Serial queue: only ONE PR is rebased at a time. Rebasing every PR on each
+#     push would re-run CI on all of them, then all but one fall behind again as
+#     soon as the first merges. Each merge pushes to the default branch, which
+#     re-runs this workflow and advances the queue to the next PR.
+#   - Uses "@dependabot rebase" so Dependabot itself rewrites the branch. Its
+#     push re-triggers CI and the Tier 1 auto-merge gate normally. Merging the
+#     base in with the update-branch API would add a non-Dependabot commit
+#     (Dependabot stops maintaining the PR) and would not trigger CI.
+#   - Never checks out code. Reads use GITHUB_TOKEN; only the comment uses the
+#     personal token, because Dependabot ignores commands from
+#     github-actions[bot].
+#   - Skips PRs that carry commits from anyone but Dependabot (hand-fixed PRs)
+#     and PRs whose required check already failed on the current head: those
+#     need a person.
+
+on:
+  workflow_call:
+    inputs:
+      required-check:
+        description: "Required status check name on the default branch (e.g. 'CI' or 'CI required')"
+        type: string
+        required: true
+      cooldown-minutes:
+        description: "Minutes to wait for Dependabot after requesting a rebase before asking again"
+        type: number
+        required: false
+        default: 30
+    secrets:
+      AUTOMATION_TOKEN:
+        description: "Fine-grained PAT of a user with write access (Pull requests: read and write). Dependabot ignores commands from GITHUB_TOKEN."
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+jobs:
+  rebase-next:
+    name: Rebase next Dependabot PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request a rebase of the oldest out-of-date Dependabot PR
+        env:
+          READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          REPO: ${{ github.repository }}
+          REQUIRED_CHECK: ${{ inputs.required-check }}
+          COOLDOWN_MINUTES: ${{ inputs.cooldown-minutes }}
+        run: |
+          node - <<'EOF'
+          const { READ_TOKEN, COMMENT_TOKEN, REPO, REQUIRED_CHECK } = process.env;
+          const cooldownMs = Number(process.env.COOLDOWN_MINUTES || 30) * 60_000;
+          const DEPENDABOT = "dependabot[bot]";
+
+          if (!COMMENT_TOKEN) {
+            console.log("::warning::AUTOMATION_TOKEN is not set, so out-of-date Dependabot PRs cannot be rebased. Add the DEPENDABOT_AUTOMATION_TOKEN secret (Actions) to enable this.");
+            process.exit(0);
+          }
+
+          async function gh(path, { token = READ_TOKEN, method = "GET", body } = {}) {
+            const res = await fetch(`https://api.github.com${path}`, {
+              method,
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                ...(body ? { "Content-Type": "application/json" } : {}),
+              },
+              body: body ? JSON.stringify(body) : undefined,
+            });
+            if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`);
+            return res.status === 204 ? null : res.json();
+          }
+
+          async function requiredCheckState(sha) {
+            const { check_runs: runs } = await gh(
+              `/repos/${REPO}/commits/${sha}/check-runs?check_name=${encodeURIComponent(REQUIRED_CHECK)}&filter=latest&per_page=100`,
+            );
+            if (!runs.length) return "missing";
+            if (runs.some((r) => r.status !== "completed")) return "pending";
+            if (runs.every((r) => ["success", "neutral", "skipped"].includes(r.conclusion))) return "success";
+            return "failure";
+          }
+
+          async function lastRebaseRequest(number) {
+            const comments = await gh(`/repos/${REPO}/issues/${number}/comments?per_page=100`);
+            const asks = comments.filter((c) => /^@dependabot (rebase|recreate)\b/m.test(c.body || ""));
+            return asks.length ? Date.parse(asks[asks.length - 1].created_at) : 0;
+          }
+
+          const repo = await gh(`/repos/${REPO}`);
+          const base = repo.default_branch;
+          const open = await gh(`/repos/${REPO}/pulls?state=open&base=${base}&sort=created&direction=asc&per_page=100`);
+          const candidates = open.filter((pr) => pr.user?.login === DEPENDABOT && pr.auto_merge && !pr.draft);
+
+          if (!candidates.length) {
+            console.log("No open Dependabot PRs with auto-merge enabled. Nothing to do.");
+            process.exit(0);
+          }
+
+          const queue = [];
+          for (const pr of candidates) {
+            const tag = `#${pr.number} (${pr.title})`;
+            const commits = await gh(`/repos/${REPO}/pulls/${pr.number}/commits?per_page=100`);
+            if (commits.some((c) => c.author?.login !== DEPENDABOT)) {
+              console.log(`${tag}: has commits from someone other than Dependabot. Skipping (Dependabot will not rebase it).`);
+              continue;
+            }
+            const cmp = await gh(`/repos/${REPO}/compare/${encodeURIComponent(base)}...${pr.head.sha}`);
+            const check = await requiredCheckState(pr.head.sha);
+            const askedAt = await lastRebaseRequest(pr.number);
+            const waiting = Date.now() - askedAt < cooldownMs;
+            console.log(`${tag}: behind_by=${cmp.behind_by} required-check=${check} recent-rebase-request=${waiting}`);
+
+            const headAge = Date.now() - Date.parse(commits[commits.length - 1].commit.committer.date);
+            if (cmp.behind_by === 0) {
+              if (check === "pending" || (check === "missing" && headAge < 60 * 60_000)) {
+                console.log(`${tag}: up to date and CI is running. It is next to merge; waiting for it.`);
+                process.exit(0);
+              }
+              continue; // up to date: success means it is merging, failure means it needs a person
+            }
+            if (waiting) {
+              console.log(`${tag}: a rebase was requested less than ${cooldownMs / 60_000} minutes ago. Waiting for Dependabot.`);
+              process.exit(0);
+            }
+            if (check === "failure") {
+              console.log(`${tag}: required check failed on the current head. Skipping; it needs a person.`);
+              continue;
+            }
+            queue.push(pr);
+          }
+
+          if (!queue.length) {
+            console.log("No out-of-date Dependabot PRs are eligible for a rebase.");
+            process.exit(0);
+          }
+
+          const next = queue[0];
+          await gh(`/repos/${REPO}/issues/${next.number}/comments`, {
+            token: COMMENT_TOKEN,
+            method: "POST",
+            body: { body: "@dependabot rebase" },
+          });
+          console.log(`Requested a rebase of #${next.number} (${next.title}). ${queue.length - 1} more out-of-date PR(s) queued behind it.`);
+          EOF
