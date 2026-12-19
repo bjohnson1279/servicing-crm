@@ -8,6 +8,8 @@ jobs:
   audit-bot-pr:
     name: Audit Bot PR Diff & Guardrails
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     if: contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'dependabot') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette')
     steps:
       - name: Checkout Repository
