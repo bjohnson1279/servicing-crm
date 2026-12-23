@@ -1,4 +1,4 @@
-name: Tier 1 Dependabot Auto-Merge
+name: Dependabot Auto-Merge
 
 on:
   pull_request_target:
@@ -19,6 +19,7 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]'
     uses: ./.github/workflows/reusable-tier1-automerge.yml
     with:
+      allow-all: true
       allow-minor: true
       allow-gitsubmodule: true
       merge-method: squash

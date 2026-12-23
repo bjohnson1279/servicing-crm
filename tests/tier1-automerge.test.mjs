@@ -21,7 +21,7 @@ function extractEmbeddedNodeScript(yamlText, stepName) {
   return match[1];
 }
 
-const classifyScript = extractEmbeddedNodeScript(reusableYaml, 'Evaluate Tier 1 eligibility');
+const classifyScript = extractEmbeddedNodeScript(reusableYaml, 'Evaluate auto-merge eligibility');
 const guardScript = extractEmbeddedNodeScript(
   reusableYaml,
   'Verify base branch protection and required test checks (fail-closed)',
@@ -41,6 +41,7 @@ function runClassify(envOverrides) {
         DEPENDENCY_TYPE: 'direct:production',
         DEPENDENCY_GROUP: '',
         UPDATED_DEPS_JSON: '[]',
+        ALLOW_ALL: 'false',
         ALLOW_MINOR: 'true',
         ALLOW_GITSUBMODULE: 'false',
         MERGE_METHOD: 'squash',
@@ -86,12 +87,31 @@ test('reusable workflow obeys pull_request_target security invariants', () => {
   assert.match(reusableYaml, /gh pr merge "\$PR_URL" --disable-auto/);
 });
 
-test('parent caller invokes reusable workflow with CI required and gitsubmodule enabled', () => {
+test('parent caller invokes reusable workflow with CI required, allow-all, and gitsubmodule enabled', () => {
   assert.match(parentCallerYaml, /pull_request_target:/);
   assert.match(parentCallerYaml, /uses:\s+\.\/\.github\/workflows\/reusable-tier1-automerge\.yml/);
+  assert.match(parentCallerYaml, /allow-all:\s+true/);
   assert.match(parentCallerYaml, /allow-minor:\s+true/);
   assert.match(parentCallerYaml, /allow-gitsubmodule:\s+true/);
   assert.match(parentCallerYaml, /required-check:\s+CI required/);
+});
+
+test('classifier allows all Dependabot updates (including semver-major and unclassified) when allow-all is true', () => {
+  const major = runClassify({
+    ALLOW_ALL: 'true',
+    UPDATE_TYPE: 'version-update:semver-major',
+    UPDATED_DEPS_JSON: JSON.stringify([{ 'package-ecosystem': 'npm' }]),
+  });
+  assert.equal(major.status, 0);
+  assert.equal(major.outputs.eligible, 'true');
+
+  const unclassified = runClassify({
+    ALLOW_ALL: 'true',
+    UPDATE_TYPE: '',
+    UPDATED_DEPS_JSON: JSON.stringify([{ 'package-ecosystem': 'docker-compose' }]),
+  });
+  assert.equal(unclassified.status, 0);
+  assert.equal(unclassified.outputs.eligible, 'true');
 });
 
 test('bot-guard auto-merge excludes dependabot so Tier 1 gating cannot be bypassed', () => {
