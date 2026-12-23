@@ -121,10 +121,11 @@ jobs:
             const cmp = await gh(`/repos/${REPO}/compare/${encodeURIComponent(base)}...${pr.head.sha}`);
             const check = await requiredCheckState(pr.head.sha);
             const askedAt = await lastRebaseRequest(pr.number);
-            const waiting = Date.now() - askedAt < cooldownMs;
+            const headDate = Date.parse(commits[commits.length - 1].commit.committer.date);
+            const waiting = askedAt > headDate && (Date.now() - askedAt < cooldownMs);
             console.log(`${tag}: behind_by=${cmp.behind_by} required-check=${check} recent-rebase-request=${waiting}`);
 
-            const headAge = Date.now() - Date.parse(commits[commits.length - 1].commit.committer.date);
+            const headAge = Date.now() - headDate;
             if (cmp.behind_by === 0) {
               if (check === "pending" || (check === "missing" && headAge < 60 * 60_000)) {
                 console.log(`${tag}: up to date and CI is running. It is next to merge; waiting for it.`);
