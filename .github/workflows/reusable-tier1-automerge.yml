@@ -1,6 +1,7 @@
-name: Reusable Tier 1 Dependabot Auto-Merge
+name: Reusable Dependabot Auto-Merge
 
-# Reusable workflow for safely auto-merging Tier 1 Dependabot pull requests.
+# Reusable workflow for safely auto-merging Dependabot pull requests once all
+# required branch-protection checks pass.
 # Security model:
 #   - Designed to be called from `on: pull_request_target` workflows ONLY.
 #   - NEVER checks out PR code (`actions/checkout` is intentionally absent).
@@ -12,13 +13,18 @@ name: Reusable Tier 1 Dependabot Auto-Merge
 on:
   workflow_call:
     inputs:
+      allow-all:
+        description: "Allow all Dependabot update PRs (patch, minor, major, submodules, docker, pip, etc.) to auto-merge once required checks pass"
+        type: boolean
+        required: false
+        default: true
       allow-minor:
-        description: "Allow version-update:semver-minor PRs in Tier 1 auto-merge"
+        description: "Allow version-update:semver-minor PRs when allow-all is false"
         type: boolean
         required: false
         default: true
       allow-gitsubmodule:
-        description: "Allow PRs whose updated dependencies are exclusively gitsubmodule"
+        description: "Allow PRs whose updated dependencies are exclusively gitsubmodule when allow-all is false"
         type: boolean
         required: false
         default: false
@@ -38,8 +44,7 @@ on:
           Optional fine-grained PAT of a user with write access. When set, auto-merge is
           enabled as that user, so the eventual merge counts as theirs and triggers push
           workflows on the default branch (CI and the Dependabot rebase queue). Merges done
-          through GITHUB_TOKEN-enabled auto-merge trigger no workflows at all. Dependabot-triggered
-          runs can only read Dependabot secrets, so store it there as well as in Actions secrets.
+          through GITHUB_TOKEN-enabled auto-merge trigger no workflows at all.
         required: false
 
 permissions:
@@ -48,27 +53,29 @@ permissions:
 
 jobs:
   tier1-automerge:
-    name: Tier 1 Auto-Merge Gate
+    name: Dependabot Auto-Merge Gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
       github.event_name == 'pull_request_target' &&
       github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.draft != true
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Evaluate Tier 1 eligibility
+      - name: Evaluate auto-merge eligibility
         id: classify
         env:
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           DEPENDENCY_TYPE: ${{ steps.metadata.outputs.dependency-type }}
           DEPENDENCY_GROUP: ${{ steps.metadata.outputs.dependency-group }}
           UPDATED_DEPS_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          ALLOW_ALL: ${{ inputs.allow-all }}
           ALLOW_MINOR: ${{ inputs.allow-minor }}
           ALLOW_GITSUBMODULE: ${{ inputs.allow-gitsubmodule }}
           MERGE_METHOD: ${{ inputs.merge-method }}
@@ -76,6 +83,7 @@ jobs:
           node -e '
             const fs = require("node:fs");
             const updateType = (process.env.UPDATE_TYPE || "").trim();
+            const allowAll = process.env.ALLOW_ALL === "true";
             const allowMinor = process.env.ALLOW_MINOR === "true";
             const allowGitsubmodule = process.env.ALLOW_GITSUBMODULE === "true";
             const mergeMethod = (process.env.MERGE_METHOD || "squash").trim();
@@ -100,7 +108,10 @@ jobs:
             let eligible = false;
             let reason = "";
 
-            if (updateType === "version-update:semver-patch") {
+            if (allowAll) {
+              eligible = true;
+              reason = `Eligible: all Dependabot updates auto-merge when checks pass (update-type="${updateType || "unclassified"}")`;
+            } else if (updateType === "version-update:semver-patch") {
               eligible = true;
               reason = "Tier 1 eligible: semver-patch update";
             } else if (updateType === "version-update:semver-minor") {
