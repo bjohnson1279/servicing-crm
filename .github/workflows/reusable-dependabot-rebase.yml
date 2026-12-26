@@ -19,9 +19,11 @@ name: Reusable Dependabot Rebase Queue
 #   - Never checks out code. Reads use GITHUB_TOKEN; only the comment uses the
 #     personal token, because Dependabot ignores commands from
 #     github-actions[bot].
-#   - Skips PRs that carry commits from anyone but Dependabot (hand-fixed PRs)
-#     and PRs whose required check already failed on the current head: those
-#     need a person.
+#   - A PR whose only foreign commits are "Update branch" merges of the base is
+#     sent "@dependabot recreate" (Dependabot refuses to rebase edited PRs, and
+#     those merges carry no changes worth keeping). PRs with any other commit
+#     from someone else (hand fixes), and PRs whose required check already failed
+#     on the current head, are skipped: they need a person.
 
 on:
   workflow_call:
@@ -114,10 +116,17 @@ jobs:
           for (const pr of candidates) {
             const tag = `#${pr.number} (${pr.title})`;
             const commits = await gh(`/repos/${REPO}/pulls/${pr.number}/commits?per_page=100`);
-            if (commits.some((c) => c.author?.login !== DEPENDABOT)) {
+            // "Update branch" merges are the only foreign commits we can safely throw away:
+            // Dependabot refuses to rebase a PR with them, but recreating it drops nothing.
+            const isBaseMerge = (c) =>
+              c.parents.length > 1 &&
+              new RegExp(`^Merge (remote-tracking )?branch '(origin/)?${base}'`).test(c.commit.message);
+            const foreign = commits.filter((c) => c.author?.login !== DEPENDABOT);
+            if (foreign.some((c) => !isBaseMerge(c))) {
               console.log(`${tag}: has commits from someone other than Dependabot. Skipping (Dependabot will not rebase it).`);
               continue;
             }
+            const command = foreign.length ? "@dependabot recreate" : "@dependabot rebase";
             const cmp = await gh(`/repos/${REPO}/compare/${encodeURIComponent(base)}...${pr.head.sha}`);
             const check = await requiredCheckState(pr.head.sha);
             const askedAt = await lastRebaseRequest(pr.number);
@@ -141,7 +150,7 @@ jobs:
               console.log(`${tag}: required check failed on the current head. Skipping; it needs a person.`);
               continue;
             }
-            queue.push(pr);
+            queue.push({ pr, command });
           }
 
           if (!queue.length) {
@@ -149,11 +158,11 @@ jobs:
             process.exit(0);
           }
 
-          const next = queue[0];
+          const { pr: next, command } = queue[0];
           await gh(`/repos/${REPO}/issues/${next.number}/comments`, {
             token: COMMENT_TOKEN,
             method: "POST",
-            body: { body: "@dependabot rebase" },
+            body: { body: command },
           });
-          console.log(`Requested a rebase of #${next.number} (${next.title}). ${queue.length - 1} more out-of-date PR(s) queued behind it.`);
+          console.log(`Posted "${command}" on #${next.number} (${next.title}). ${queue.length - 1} more out-of-date PR(s) queued behind it.`);
           EOF
