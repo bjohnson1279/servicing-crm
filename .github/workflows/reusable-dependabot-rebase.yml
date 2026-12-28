@@ -5,25 +5,25 @@ name: Reusable Dependabot Rebase Queue
 # Why this exists: every repo requires branches to be up to date before merging
 # (strict required status checks). Dependabot only rebases on its own when a PR
 # has merge conflicts, so a PR that is merely "behind" sits blocked forever even
-# though auto-merge is on. This workflow asks Dependabot to rebase instead.
+# though auto-merge is on. This workflow updates the branch instead.
 #
 # Design:
-#   - Serial queue: only ONE PR is rebased at a time. Rebasing every PR on each
+#   - Serial queue: only ONE PR is updated at a time. Updating every PR on each
 #     push would re-run CI on all of them, then all but one fall behind again as
 #     soon as the first merges. Each merge pushes to the default branch, which
 #     re-runs this workflow and advances the queue to the next PR.
-#   - Uses "@dependabot rebase" so Dependabot itself rewrites the branch. Its
-#     push re-triggers CI and the Tier 1 auto-merge gate normally. Merging the
-#     base in with the update-branch API would add a non-Dependabot commit
-#     (Dependabot stops maintaining the PR) and would not trigger CI.
-#   - Never checks out code. Reads use GITHUB_TOKEN; only the comment uses the
-#     personal token, because Dependabot ignores commands from
-#     github-actions[bot].
-#   - A PR whose only foreign commits are "Update branch" merges of the base is
-#     sent "@dependabot recreate" (Dependabot refuses to rebase edited PRs, and
-#     those merges carry no changes worth keeping). PRs with any other commit
-#     from someone else (hand fixes), and PRs whose required check already failed
-#     on the current head, are skipped: they need a person.
+#   - Merges the base in with the update-branch API (the "Update branch" button).
+#     "@dependabot rebase" comments were tried first, but Dependabot silently
+#     drops some of them, and one dropped comment stalls the whole queue until
+#     the next push or scheduled run. The merge commit goes away in the squash.
+#   - The update uses the personal token: a push made with GITHUB_TOKEN would not
+#     start CI. All reads use GITHUB_TOKEN. Never checks out code.
+#   - If GitHub cannot update the branch (normally a merge conflict), it falls
+#     back to asking Dependabot: "rebase", or "recreate" when the branch holds
+#     "Update branch" merges, which Dependabot refuses to rebase over. Branches
+#     with anyone's hand-written commits are never recreated.
+#   - PRs whose required check already failed on the current head are skipped:
+#     they need a person.
 
 on:
   workflow_call:
@@ -33,13 +33,13 @@ on:
         type: string
         required: true
       cooldown-minutes:
-        description: "Minutes to wait for Dependabot after requesting a rebase before asking again"
+        description: "Minutes to wait for Dependabot after a fallback rebase request before asking again"
         type: number
         required: false
         default: 30
     secrets:
       AUTOMATION_TOKEN:
-        description: "Fine-grained PAT of a user with write access (Pull requests: read and write). Dependabot ignores commands from GITHUB_TOKEN."
+        description: "Fine-grained PAT of a user with write access (Contents, Pull requests and Workflows: read and write). Updates made with GITHUB_TOKEN do not start CI."
         required: false
 
 permissions:
@@ -49,25 +49,25 @@ permissions:
 
 jobs:
   rebase-next:
-    name: Rebase next Dependabot PR
+    name: Update next Dependabot PR
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Request a rebase of the oldest out-of-date Dependabot PR
+      - name: Update the oldest out-of-date Dependabot PR
         env:
           READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COMMENT_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          WRITE_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
           REPO: ${{ github.repository }}
           REQUIRED_CHECK: ${{ inputs.required-check }}
           COOLDOWN_MINUTES: ${{ inputs.cooldown-minutes }}
         run: |
           node - <<'EOF'
-          const { READ_TOKEN, COMMENT_TOKEN, REPO, REQUIRED_CHECK } = process.env;
+          const { READ_TOKEN, WRITE_TOKEN, REPO, REQUIRED_CHECK } = process.env;
           const cooldownMs = Number(process.env.COOLDOWN_MINUTES || 30) * 60_000;
           const DEPENDABOT = "dependabot[bot]";
 
-          if (!COMMENT_TOKEN) {
-            console.log("::warning::AUTOMATION_TOKEN is not set, so out-of-date Dependabot PRs cannot be rebased. Add the DEPENDABOT_AUTOMATION_TOKEN secret (Actions) to enable this.");
+          if (!WRITE_TOKEN) {
+            console.log("::warning::AUTOMATION_TOKEN is not set, so out-of-date Dependabot PRs cannot be updated. Add the DEPENDABOT_AUTOMATION_TOKEN secret (Actions) to enable this.");
             process.exit(0);
           }
 
@@ -82,7 +82,9 @@ jobs:
               },
               body: body ? JSON.stringify(body) : undefined,
             });
-            if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`);
+            if (!res.ok) {
+              throw Object.assign(new Error(`${method} ${path} -> ${res.status} ${await res.text()}`), { status: res.status });
+            }
             return res.status === 204 ? null : res.json();
           }
 
@@ -116,17 +118,16 @@ jobs:
           for (const pr of candidates) {
             const tag = `#${pr.number} (${pr.title})`;
             const commits = await gh(`/repos/${REPO}/pulls/${pr.number}/commits?per_page=100`);
-            // "Update branch" merges are the only foreign commits we can safely throw away:
-            // Dependabot refuses to rebase a PR with them, but recreating it drops nothing.
             const isBaseMerge = (c) =>
               c.parents.length > 1 &&
               new RegExp(`^Merge (remote-tracking )?branch '(origin/)?${base}'`).test(c.commit.message);
             const foreign = commits.filter((c) => c.author?.login !== DEPENDABOT);
-            if (foreign.some((c) => !isBaseMerge(c))) {
-              console.log(`${tag}: has commits from someone other than Dependabot. Skipping (Dependabot will not rebase it).`);
-              continue;
-            }
-            const command = foreign.length ? "@dependabot recreate" : "@dependabot rebase";
+            // What to ask Dependabot if the branch cannot be updated directly.
+            const fallback = !foreign.length
+              ? "@dependabot rebase"
+              : foreign.every(isBaseMerge)
+                ? "@dependabot recreate"
+                : null;
             const cmp = await gh(`/repos/${REPO}/compare/${encodeURIComponent(base)}...${pr.head.sha}`);
             const check = await requiredCheckState(pr.head.sha);
             const askedAt = await lastRebaseRequest(pr.number);
@@ -150,19 +151,39 @@ jobs:
               console.log(`${tag}: required check failed on the current head. Skipping; it needs a person.`);
               continue;
             }
-            queue.push({ pr, command });
+            queue.push({ pr, fallback });
           }
 
           if (!queue.length) {
-            console.log("No out-of-date Dependabot PRs are eligible for a rebase.");
+            console.log("No out-of-date Dependabot PRs are eligible for an update.");
             process.exit(0);
           }
 
-          const { pr: next, command } = queue[0];
-          await gh(`/repos/${REPO}/issues/${next.number}/comments`, {
-            token: COMMENT_TOKEN,
-            method: "POST",
-            body: { body: command },
-          });
-          console.log(`Posted "${command}" on #${next.number} (${next.title}). ${queue.length - 1} more out-of-date PR(s) queued behind it.`);
+          for (const { pr, fallback } of queue) {
+            const tag = `#${pr.number} (${pr.title})`;
+            try {
+              await gh(`/repos/${REPO}/pulls/${pr.number}/update-branch`, {
+                token: WRITE_TOKEN,
+                method: "PUT",
+                body: { expected_head_sha: pr.head.sha },
+              });
+              console.log(`Updated ${tag} with the latest ${base}. ${queue.length - 1} more out-of-date PR(s) in the queue.`);
+              process.exit(0);
+            } catch (err) {
+              // 422: merge conflict or the head just moved. 403: the token lacks a permission.
+              if (err.status !== 422 && err.status !== 403) throw err;
+              console.log(`::warning::${tag}: GitHub could not update the branch: ${err.message.replace(/\s+/g, " ")}`);
+            }
+            if (!fallback) {
+              console.log(`${tag}: has hand-written commits, so Dependabot cannot rebase it. Skipping; it needs a person.`);
+              continue;
+            }
+            await gh(`/repos/${REPO}/issues/${pr.number}/comments`, {
+              token: WRITE_TOKEN,
+              method: "POST",
+              body: { body: fallback },
+            });
+            console.log(`Posted "${fallback}" on ${tag}. ${queue.length - 1} more out-of-date PR(s) in the queue.`);
+            process.exit(0);
+          }
           EOF
