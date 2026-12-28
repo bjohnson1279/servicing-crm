@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - run: node --test tests/ci-gate.test.mjs tests/tier1-automerge.test.mjs tests/docker-runtime-smoke.test.mjs tests/openapi-drift.test.mjs
 
   test-node-backends:
@@ -69,7 +69,7 @@ jobs:
           submodules: recursive
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: backends/${{ matrix.backend }}/package-lock.json
       - run: npm ci
@@ -102,7 +102,7 @@ jobs:
         run: python -m pytest tests/test_*adapters.py tests/test_callback_auth.py -q
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Check routes against the OpenAPI contract
         run: |
           npm install --prefix .openapi-runtime --no-save --package-lock=false yaml@2
@@ -140,7 +140,7 @@ jobs:
           done
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Check routes against the OpenAPI contract
         env:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
@@ -163,7 +163,7 @@ jobs:
           submodules: recursive
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm ci --prefix backends/express-api
       - run: npm ci --prefix backends/graphql-api
       - run: npm install --prefix .callback-test-runtime --no-save --package-lock=false @electric-sql/pglite@0.5.8
@@ -187,7 +187,7 @@ jobs:
           submodules: recursive
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm ci
       - name: Run required portal tests with coverage floors
         run: npm run test:coverage
@@ -216,7 +216,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Install PGlite runtime
         run: |
           mkdir -p .callback-test-runtime
@@ -234,7 +234,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Require every validation job to pass
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
