@@ -21,6 +21,15 @@ not a URL embedded into browser code. Vite allows the exact Docker service hostn
 Windows source changes are detected. Legacy backend path differences are still
 listed in the parity audit.
 
+Customers sign in to the portal with a one-time emailed link. Apply
+`shared/database/066_customer_login_tokens.sql` to an existing database, and set
+CUSTOMER_PORTAL_URL and the SMTP_* variables in .env so Express can send the link.
+A customer's sign-in address is the email on their user record. Only Express
+serves customer sign-in today.
+
+AUTH_DATABASE_URL and WORKER_DATABASE_URL default to the POSTGRES_* login. Set
+them only when sign-in and background workers use their own database roles.
+
 ## Startup and verification
 
 On a constrained Docker VM, build backend images individually to avoid parallel

@@ -484,6 +484,62 @@ paths:
       responses:
         default:
           $ref: "#/components/responses/Default"
+  /auth/customer/request-link:
+    post:
+      operationId: postAuthCustomerRequestLink
+      summary: Email a customer a one-time sign-in link
+      security: []
+      tags:
+        - auth
+      x-missing-in:
+        - graphql-api
+        - fastapi-api
+        - laravel-api
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+      responses:
+        "202":
+          description: Accepted, whether or not the address has an account
+        default:
+          $ref: "#/components/responses/Default"
+  /auth/customer/verify:
+    post:
+      operationId: postAuthCustomerVerify
+      summary: Exchange a sign-in link token for a customer session
+      security: []
+      tags:
+        - auth
+      x-missing-in:
+        - graphql-api
+        - fastapi-api
+        - laravel-api
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: Session token and user
+        "401":
+          description: The link has expired or was already used
+        default:
+          $ref: "#/components/responses/Default"
   /auth/login:
     post:
       operationId: postAuthLogin
@@ -1583,6 +1639,19 @@ paths:
       summary: GET /customers
       tags:
         - customers
+      responses:
+        default:
+          $ref: "#/components/responses/Default"
+  /customers/me:
+    get:
+      operationId: getCustomersMe
+      summary: The signed-in customer's own account
+      tags:
+        - customers
+      x-missing-in:
+        - graphql-api
+        - fastapi-api
+        - laravel-api
       responses:
         default:
           $ref: "#/components/responses/Default"
