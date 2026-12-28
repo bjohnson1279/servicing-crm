@@ -27,6 +27,16 @@ CUSTOMER_PORTAL_URL and the SMTP_* variables in .env so Express can send the lin
 A customer's sign-in address is the email on their user record. Only Express
 serves customer sign-in today.
 
+Signed-in customers can book visits online. Apply
+`shared/database/067_customer_online_booking.sql` to an existing database before
+starting the new Express version. Visit times use the tenant's
+`recurring_timezone`, then `callback_timezone`, then UTC, so set one of them
+first. Bookings follow these .env settings, all optional:
+
+- BOOKING_MIN_NOTICE_HOURS: hours of notice needed (24).
+- BOOKING_OPEN_DAYS: weekdays customers can book, 1 = Monday to 7 = Sunday (1,2,3,4,5).
+- BOOKING_BLACKOUT_DATES: closed dates, such as 2027-01-01,2027-07-05 (none).
+
 AUTH_DATABASE_URL and WORKER_DATABASE_URL default to the POSTGRES_* login. Set
 them only when sign-in and background workers use their own database roles.
 

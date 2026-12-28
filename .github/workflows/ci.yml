@@ -156,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [callbacks, catalog, commercial, devices, inspections, jobs, nps, playbooks, profitability, recurring, safety, visits]
+        suite: [booking, callbacks, catalog, commercial, devices, inspections, jobs, nps, playbooks, profitability, recurring, safety, visits]
     steps:
       - uses: actions/checkout@v7
         with:
