@@ -41,6 +41,11 @@ Customers can also move or cancel their upcoming visits. Express's recurring job
 generation remembers a moved visit's first date. The other backends' job
 generation does not, so keep it on Express if customers can move visits.
 
+Customers get an email when a visit is requested, booked, moved or cancelled, by
+them or by staff. Apply `shared/database/068_visit_emails.sql` after 067. Emails
+wait in `notification_queue`; the backend that runs background jobs sends them
+within a minute through the SMTP_* server.
+
 AUTH_DATABASE_URL and WORKER_DATABASE_URL default to the POSTGRES_* login. Set
 them only when sign-in and background workers use their own database roles.
 

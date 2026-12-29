@@ -9,6 +9,7 @@
 --   cancel      {id}                               cancel a visit
 --
 -- Staff booking stays on the existing staff paths; this function serves customers only.
+-- Migration 068 emails the customer about each booking, move and cancellation.
 -- 'rules' comes from the server's configuration, never from the request:
 --   min_notice_hours  default 24
 --   blackout_dates    ["YYYY-MM-DD", ...]
@@ -111,11 +112,14 @@ BEGIN
  IF action IN ('reschedule', 'cancel') AND booking_locked(old, rules) IS NOT NULL THEN
   RAISE EXCEPTION USING ERRCODE = 'P0409', MESSAGE = booking_locked(old, rules);
  END IF;
+ -- The customer has seen this visit, even a draft from staff, so the change is confirmed by email.
+ IF action IN ('reschedule', 'cancel') THEN
+  INSERT INTO visit_notices (job_id, state, visit_start)
+  VALUES (old.id, CASE old.status WHEN 'draft' THEN 'requested' ELSE 'booked' END, old.scheduled_start) ON CONFLICT (job_id) DO NOTHING;
+ END IF;
 
  IF action = 'cancel' THEN
   UPDATE jobs SET status = 'cancelled', updated_at = now() WHERE id = old.id RETURNING * INTO j;
-  -- A reminder held back by quiet hours must not go out for a visit that is off.
-  UPDATE notification_queue SET status = 'cancelled' WHERE job_id = old.id AND status = 'pending';
   INSERT INTO audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, old_values, new_values)
   VALUES (tenant, actor, role_name, 'job_cancelled_online', 'job', j.id, to_jsonb(old), to_jsonb(j));
   RETURN jsonb_build_object('id', j.id, 'status', j.status);
@@ -170,8 +174,6 @@ BEGIN
       AND b.scheduled_start < chosen.ends AND coalesce(b.scheduled_end, b.scheduled_start + interval '2 hours') > chosen.starts
     ) THEN x.technician_id END
   WHERE x.id = old.id RETURNING * INTO j;
-  -- Messages still waiting to go out name the old time. The reminder sweep covers the new one.
-  UPDATE notification_queue SET status = 'cancelled' WHERE job_id = old.id AND status = 'pending';
   INSERT INTO audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, old_values, new_values)
   VALUES (tenant, actor, role_name, 'job_rescheduled_online', 'job', j.id, to_jsonb(old), to_jsonb(j));
   RETURN jsonb_build_object('id', j.id, 'status', j.status, 'property_id', j.property_id,
@@ -183,6 +185,7 @@ BEGIN
  INSERT INTO jobs (tenant_id, customer_id, property_id, status, scheduled_start, scheduled_end, customer_notes)
  VALUES (tenant, property.customer_id, property.id, (CASE WHEN repeat_customer THEN 'scheduled' ELSE 'draft' END)::job_status, chosen.starts, chosen.ends, note)
  RETURNING * INTO j;
+ IF NOT repeat_customer THEN PERFORM visit_notice(j, 'requested', j.scheduled_start, false); END IF;
  INSERT INTO audit_logs (tenant_id, actor_id, actor_role, action, entity_type, entity_id, new_values)
  VALUES (tenant, actor, role_name, 'job_booked_online', 'job', j.id, to_jsonb(j));
  RETURN jsonb_build_object('id', j.id, 'status', j.status, 'property_id', j.property_id,
