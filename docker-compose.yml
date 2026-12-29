@@ -116,6 +116,9 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - SMTP_FROM=${SMTP_FROM:-}
+      - BOOKING_MIN_NOTICE_HOURS=${BOOKING_MIN_NOTICE_HOURS:-24}
+      - BOOKING_BLACKOUT_DATES=${BOOKING_BLACKOUT_DATES:-}
+      - BOOKING_OPEN_DAYS=${BOOKING_OPEN_DAYS:-1,2,3,4,5}
       - ENABLE_BACKGROUND_JOBS=${EXPRESS_BACKGROUND_JOBS:-true}
     deploy: *default-backend-deploy
     healthcheck:

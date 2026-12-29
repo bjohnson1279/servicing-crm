@@ -42,7 +42,8 @@ async function job(c,start,{status='scheduled',departure=null,contract=null}={})
 const local=async(days,time)=>(await one(`SELECT ((current_date+$1::int)::timestamp+$2::time) AT TIME ZONE '${zone}' AS t`,[days,time])).t;
 const plus=(t,hours)=>new Date(new Date(t).getTime()+hours*3600000);
 const sweep=async at=>(await one('SELECT queue_visit_reminders($1::timestamptz) AS v',[at])).v;
-const messages=async j=>(await db.query('SELECT channel,contact_target,message_content,scheduled_for FROM notification_queue WHERE job_id=$1 ORDER BY channel,scheduled_for',[j])).rows;
+// Reminders and notices only: booking emails (migration 068) carry a subject.
+const messages=async j=>(await db.query('SELECT channel,contact_target,message_content,scheduled_for FROM notification_queue WHERE job_id=$1 AND subject IS NULL ORDER BY channel,scheduled_for',[j])).rows;
 const api=async(action,actor,body={},t=tenant)=>(await one('SELECT visit_calendar_api($1,$2,$3,$4::jsonb) AS v',[action,t,actor,JSON.stringify(body)])).v;
 
 // 1. Defaults: only the 48-hour reminder is on, as the old crons sent it.

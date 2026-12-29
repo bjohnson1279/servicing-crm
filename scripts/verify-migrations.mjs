@@ -35,6 +35,7 @@ const requiredFunctions = [
   'triage_api',
   'voip_api',
   'offline_sync_api',
+  'booking_api',
 ];
 
 const { rows } = await db.query(
