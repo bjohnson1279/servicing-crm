@@ -87,5 +87,93 @@ eq((await api('slots',stranger.user,{date:d12},allDays,other)).some(s=>s.availab
 for(const date of [undefined,'2026-02-31','tomorrow'])await rejects(api('slots',a.user,{date}),'P0400');
 await rejects(api('create',a.user,{property_id:a.prop,date:d12,time:'09:00'}),'P0400');
 await rejects(api('create',a.user,{property_id:a.prop,date:d12,time:'08:00',notes:'x'.repeat(1001)}),'P0400');
-await rejects(api('cancel',a.user,{date:d12}),'P0400');
+await rejects(api('delete',a.user,{date:d12}),'P0400');
+
+// 8. Moving a visit: own upcoming visits only, into a real opening, keeping its length.
+const at=async(date,time)=>(await one(`SELECT ($1::date+$2::time) AT TIME ZONE '${zone}' AS t`,[date,time])).t;
+const visit=async(c,start,extra={})=>{
+ const v={status:'scheduled',purpose:'standard',hours:2,tech:null,contract:null,...extra},vid=id(seq++);
+ await db.query("INSERT INTO jobs(id,tenant_id,customer_id,property_id,status,scheduled_start,scheduled_end,technician_id,contract_id) VALUES($1,$2,$3,$4,$5::job_status,$6::timestamptz,$6::timestamptz+make_interval(hours=>$7::int),$8,$9)",[vid,tenant,c.cust,c.prop,v.status,start,v.hours,v.tech,v.contract]);
+ return vid;
+};
+const job=async v=>one(`SELECT status::text,technician_id,to_char(scheduled_start AT TIME ZONE '${zone}','YYYY-MM-DD HH24:MI') AS start,extract(epoch FROM scheduled_end-scheduled_start)/3600 AS hours,original_start FROM jobs WHERE id=$1`,[v]);
+const techId=(await one('SELECT id FROM technicians')).id;
+const c=await customer(),d=await customer();
+const d40=await day(40),d41=await day(41),d42=await day(42);
+const moved=await visit(c,await at(d40,'10:00'),{tech:techId});
+await db.query("INSERT INTO notification_queue(tenant_id,customer_id,job_id,channel,contact_target,message_content) VALUES($1,$2,$3,'SMS','1','old time')",[tenant,c.cust,moved]);
+eq(await open(c.user,d40,allDays),['08:00','12:00','14:00']);
+eq((await api('slots',c.user,{date:d40,id:moved})).every(s=>s.available),true,'a visit does not block its own move');
+await rejects(api('slots',b.user,{date:d40,id:moved}),'P0404');
+await rejects(api('reschedule',c.user,{id:moved,date:d40,time:'10:00'}),'P0409',/already at that time/);
+eq((await api('reschedule',c.user,{id:moved,date:d41,time:'12:00'})).status,'scheduled');
+let now=await job(moved);
+eq([now.start,Number(now.hours),now.technician_id],[`${d41} 12:00`,2,techId],'a free technician stays on the visit');
+eq(now.original_start.toISOString(),(await at(d40,'10:00')).toISOString());
+eq((await one('SELECT status FROM notification_queue WHERE job_id=$1',[moved])).status,'cancelled');
+eq((await one("SELECT old_values->>'id' AS o FROM audit_logs WHERE entity_id=$1 AND action='job_rescheduled_online'",[moved])).o,moved);
+await api('reschedule',c.user,{id:moved,date:d41,time:'08:00'});
+eq((await job(moved)).original_start.toISOString(),(await at(d40,'10:00')).toISOString(),'the first date is kept');
+const blocker=await visit(d,await at(d42,'08:00'));
+await rejects(api('reschedule',c.user,{id:moved,date:d42,time:'08:00'}),'P0409',/no longer available/);
+await visit(c,await at(d42,'14:00'));
+await rejects(api('reschedule',c.user,{id:moved,date:d42,time:'10:00'}),'P0409',/already has a visit/);
+await rejects(api('reschedule',c.user,{id:moved,date:d41,time:'09:00'}),'P0400');
+await rejects(api('reschedule',c.user,{id:moved,date:'x',time:'08:00'}),'P0400');
+await rejects(api('reschedule',c.user,{id:moved,date:d12,time:'08:00'},{...allDays,blackout_dates:[d12]}),'P0409');
+await rejects(api('reschedule',b.user,{id:moved,date:d41,time:'10:00'}),'P0404');
+await rejects(api('reschedule',c.user,{id:'nope',date:d41,time:'10:00'}),'P0404');
+await rejects(api('reschedule',manager,{id:moved,date:d41,time:'10:00'}),'P0403');
+
+// 9. A longer visit needs its whole length open; a busy technician is taken off.
+const d50=await day(50),d51=await day(51);
+const long=await visit(c,await at(d50,'08:00'),{hours:4,tech:techId});
+await visit(d,await at(d51,'12:00'),{tech:techId});
+eq((await api('slots',c.user,{date:d51,id:long})).filter(s=>s.available).map(s=>s.time),['08:00','14:00']);
+const tech2=id(seq++);
+await db.query("INSERT INTO users(id,tenant_id,email,password_hash,role) VALUES($1,$2,'t2@test','x','TECHNICIAN')",[tech2,tenant]);
+await db.query("INSERT INTO technicians(user_id) VALUES($1)",[tech2]);
+await api('reschedule',c.user,{id:long,date:d51,time:'10:00'});
+now=await job(long);
+eq([now.start,Number(now.hours),now.technician_id,now.status],[`${d51} 10:00`,4,null,'scheduled']);
+
+// 10. Notice, return visits and visits that are under way or over stay with the office.
+const soon=await visit(c,new Date(Date.now()+20*36e5)),past=await visit(c,new Date(Date.now()-36e5)),working=await visit(c,await at(await day(60),'08:00'),{status:'in_progress'});
+await db.exec("SELECT set_config('crm.callback_authorized','true',false)");
+const back=await visit(c,await at(await day(61),'08:00'));
+await db.query("UPDATE jobs SET purpose='return_visit',billing_disposition='no_charge' WHERE id=$1",[back]);
+await db.exec("SELECT set_config('crm.callback_authorized','',false)");
+for(const [v,why] of [[soon,/too close/],[past,/no longer/],[working,/no longer/],[back,/return visit/]]) {
+ await rejects(api('cancel',c.user,{id:v}),'P0409',why);
+ await rejects(api('reschedule',c.user,{id:v,date:await day(62),time:'08:00'}),'P0409',why);
+}
+const can=await api('changeable',c.user);
+eq(can.includes(moved)&&can.includes(long),true);
+eq([soon,past,working,back,blocker].some(v=>can.includes(v)),false);
+eq((await api('changeable',c.user,{},{...allDays,min_notice_hours:0})).includes(soon),true);
+eq(await api('changeable',stranger.user,{},allDays,other),[]);
+
+// 11. Cancelling frees the time, holds back queued messages and is audited. It works once.
+await db.query("INSERT INTO notification_queue(tenant_id,customer_id,job_id,channel,contact_target,message_content) VALUES($1,$2,$3,'SMS','1','reminder')",[tenant,c.cust,long]);
+await rejects(api('cancel',b.user,{id:long}),'P0404');
+eq(await api('cancel',c.user,{id:long}),{id:long,status:'cancelled'});
+eq((await one('SELECT status FROM notification_queue WHERE job_id=$1',[long])).status,'cancelled');
+eq((await one("SELECT old_values->>'status' AS o FROM audit_logs WHERE entity_id=$1 AND action='job_cancelled_online'",[long])).o,'scheduled');
+await rejects(api('cancel',c.user,{id:long}),'P0409',/already cancelled/);
+eq((await api('changeable',c.user)).includes(long),false);
+const draft=await visit(c,await at(await day(63),'08:00'),{status:'draft'});
+eq((await api('reschedule',c.user,{id:draft,date:await day(64),time:'08:00'})).status,'draft','still waiting for the office');
+eq((await api('cancel',c.user,{id:draft})).status,'cancelled');
+
+// 12. A recurring visit the customer moved still fulfils the date it was due.
+const e=await customer(),contract=id(seq++),due=await day(20);
+await db.query("INSERT INTO service_contracts(id,tenant_id,customer_id,property_id,cadence,start_date,recurring_amount) VALUES($1,$2,$3,$4,'ANNUALLY',$5::date,100)",[contract,tenant,e.cust,e.prop,due]);
+const projected=async()=>(await one("SELECT visit_calendar_api('projected',$1,$2,$3::jsonb) AS v",[tenant,e.user,JSON.stringify({from:new Date().toISOString(),through:new Date(Date.now()+60*864e5).toISOString()})])).v.length;
+eq(await projected(),1);
+const recurring=await visit(e,await at(due,'08:00'),{contract});
+eq(await projected(),0);
+await api('reschedule',e.user,{id:recurring,date:await day(45),time:'08:00'});
+eq(await projected(),0,'not shown as due a second time');
+await api('cancel',e.user,{id:recurring});
+eq(await projected(),1);
 console.log(`Online booking: ${checks} checks passed`);
