@@ -3,14 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "tsc",
+    "build": "tsc --noEmit",
+    "build:portals": "npm --prefix ../../apps/customer-portal ci && npm --prefix ../../apps/customer-portal run build && npm --prefix ../../apps/admin-portal ci && npm --prefix ../../apps/admin-portal run build",
+    "test": "node --require ts-node/register --test test/*.test.ts",
     "synth": "cdk synth",
     "diff": "cdk diff",
     "deploy": "cdk deploy"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.170.0",
-    "constructs": "^10.4.2"
+    "constructs": "^10.4.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
