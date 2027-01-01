@@ -284,3 +284,9 @@ python scripts/docker_orchestrate.py test-health
 # Tear down all running containers
 python scripts/docker_orchestrate.py down
 ```
+
+---
+
+## AWS Serverless Staging
+
+[infra/aws-serverless](infra/aws-serverless/README.md) runs the Express API on Lambda and the customer and admin portals on CloudFront. Its README is the deploy runbook.

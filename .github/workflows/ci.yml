@@ -224,10 +224,48 @@ jobs:
       - name: Replay canonical SQL migrations
         run: node scripts/verify-migrations.mjs
 
+  serverless-stack:
+    needs: verify-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: infra/aws-serverless
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: infra/aws-serverless/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Prepare a staging database twice, as a release does
+        env:
+          MIGRATION_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
+          STAFF_EMAIL: staff@example.test
+          STAFF_PASSWORD: ci-only-password
+          CUSTOMER_EMAIL: customer@example.test
+          TIMEZONE: America/Denver
+        run: |
+          node scripts/staging-db.mjs migrate
+          node scripts/staging-db.mjs accounts
+          node scripts/staging-db.mjs migrate | grep -x 'Nothing to apply'
+
   ci-required:
     name: CI required
     if: ${{ always() }}
-    needs: [verify-source, ci-policy, test-node-backends, test-fastapi, test-laravel, test-canonical, build-portals, verify-migrations, docker-build]
+    needs: [verify-source, ci-policy, test-node-backends, test-fastapi, test-laravel, test-canonical, build-portals, verify-migrations, docker-build, serverless-stack]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
